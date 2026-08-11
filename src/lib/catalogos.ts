@@ -1,14 +1,10 @@
-"""
-Catálogos Oficiales Extraídos de DB_DeclaraciónResiduosPeligrosos.xlsx (102 Registros Reales)
-"""
-
 export interface Laboratorio {
   id: string;
   nombre: string;
   dependencia: string;
 }
 
-export const DEPENDENCIAS = [
+export const DEPENDENCIAS: string[] = [
   "Ingeniería Industrial",
   "Ingeniería Civil",
   "Ingeniería Ambiental",

@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --naranja-ulima: #EE7623;
+    --naranja-claro: #FDF0E6;
+    --azul-marino: #1F3B5B;
+    --gris-cuerpo: #3F4A5A;
+    --gris-secundario: #6B7688;
+    --gris-borde: #E2E6EC;
+    --fondo-pagina: #F7F8FA;
+    
+    --peligro: #C0392B;
+    --peligro-fondo: #FADBD8;
+    --advertencia: #D68910;
+    --advertencia-fondo: #FCF3CF;
+    --correcto: #1E8449;
+    --correcto-fondo: #D4EFDF;
+    --informativo: #2874A6;
+  }
+
+  body {
+    background-color: var(--fondo-pagina);
+    color: var(--gris-cuerpo);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Custom Print Styles for 10x15 cm Label */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #label-printable, #label-printable * {
+    visibility: visible;
+  }
+  #label-printable {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 10cm;
+    height: 15cm;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+    border: 2px solid #000;
+  }
+}

@@ -10,7 +10,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "bases, metales, oxidantes, cianuros y sulfuros",
     envase: "bidón o frasco de plástico rígido resistente a ácidos, con tapa hermética y contención secundaria",
     declaracion: "Sustancias corrosivas",
-    basile: "H8",
+    basilea: "H8",
     nota: "no neutralizar sin autorización; segregar de bases.",
     formaNombre: "Solución residual de [ácido]..."
   },
@@ -23,7 +23,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "ácidos, metales anfóteros (Al, Zn), oxidantes",
     envase: "bidón o frasco de plástico rígido resistente a químicos, con tapa hermética y contención secundaria",
     declaracion: "Sustancias corrosivas",
-    basile: "H8",
+    basilea: "H8",
     nota: "segregar de ácidos aunque parezcan compatibles.",
     formaNombre: "Solución residual básica de [base]..."
   },
@@ -36,7 +36,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "oxidantes, ácidos/bases fuertes, fuentes de ignición",
     envase: "frasco de vidrio ámbar o contenedor metálico con toma a tierra",
     declaracion: "Líquidos Inflamables",
-    basile: "H3",
+    basilea: "H3",
     nota: "mantener alejado de chispa y calor.",
     formaNombre: "Mezcla de solventes orgánicos no halogenados..."
   },
@@ -49,7 +49,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "oxidantes, metales reactivos, solventes no halogenados",
     envase: "frasco de vidrio ámbar resistente con etiqueta especial de halogenados",
     declaracion: "Sustancias tóxicas e infecciosas",
-    basile: "H11",
+    basilea: "H11",
     nota: "no mezclar con no halogenados por costo de disposición.",
     formaNombre: "Solvente residual halogenado..."
   },
@@ -62,7 +62,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "inflamables, orgánicos, reductores, ácidos concentrados",
     envase: "frasco de vidrio o plástico compatible con contención secundaria",
     declaracion: "Sustancias oxidantes y peróxidos orgánicos",
-    basile: "H5.1",
+    basilea: "H5.1",
     nota: "riesgo alto de reacción exotérmica con combustibles.",
     formaNombre: "Residuo oxidante de [sustancia]..."
   },
@@ -75,7 +75,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "ácidos concentrados (movilizan metal), cianuros",
     envase: "frasco hermético con contención secundaria y rotulado del metal",
     declaracion: "Sustancias tóxicas e infecciosas",
-    basile: "H11 / H12",
+    basilea: "H11 / H12",
     nota: "rotular siempre el símbolo químico del metal (Cu, Fe, Pb, etc.).",
     formaNombre: "Solución residual con trazas de metales..."
   },
@@ -88,7 +88,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "incompatibles del último reactivo contenido",
     envase: "bolsa roja/amarilla de polietileno de alta densidad o caja etiquetada",
     declaracion: "Sustancias y objetos peligrosos diversos",
-    basile: "H13",
+    basilea: "H13",
     nota: "mantener cerrados y con etiqueta original inutilizada.",
     formaNombre: "Envases vacíos contaminados con..."
   },
@@ -101,7 +101,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "fuentes de calor, chispas, ácidos, luz solar directa",
     envase: "caja o contenedor rígido perforado con ventilación",
     declaracion: "Líquidos Inflamables",
-    basile: "H3",
+    basilea: "H3",
     nota: "nunca perforar ni incinerar en laboratorio.",
     formaNombre: "Aerosoles usados y lata presurizada de..."
   },
@@ -114,7 +114,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "según reactivo impregnado (evitar oxidantes si es orgánico)",
     envase: "bolsa plástica gruesa dentro de tambor de polietileno",
     declaracion: "Sustancias y objetos peligrosos diversos",
-    basile: "H11",
+    basilea: "H11",
     nota: "incluye guantes, papel de filtro y pipetas desechables.",
     formaNombre: "Material sólido impregnado con..."
   },
@@ -127,7 +127,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "residuos químicos, reactivos corrosivos, punzocortantes fuera de caja",
     envase: "bolsa roja de bioseguridad autoclavable",
     declaracion: "Sustancias tóxicas e infecciosas",
-    basile: "H6.2",
+    basilea: "H6.2",
     nota: "tratar o autoclavar según protocolo CSBQR.",
     formaNombre: "Material biocontaminado de..."
   },
@@ -140,7 +140,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "bolsas suaves, líquidos libres",
     envase: "caja rígida amarilla de polipropileno resistente a punciones",
     declaracion: "Sustancias tóxicas e infecciosas",
-    basile: "H6.2",
+    basilea: "H6.2",
     nota: "llenar hasta 3/4 partes máximo.",
     formaNombre: "Agujas, bisturís y punzocortantes de..."
   },
@@ -153,7 +153,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "oxidantes, solventes clorados, fuentes de calor",
     envase: "bidón plástico o metálico de 5 a 20 galones hermético",
     declaracion: "Sustancias y objetos peligrosos diversos",
-    basile: "H3",
+    basilea: "H3",
     nota: "evitar mezcla con agua o solventes.",
     formaNombre: "Aceite mineral/sintético usado..."
   },
@@ -166,7 +166,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "humedad, reactivos corrosivos",
     envase: "caja de cartón reforzado o palet acordonado",
     declaracion: "Sustancias y objetos peligrosos diversos",
-    basile: "H11",
+    basilea: "H11",
     nota: "desconectar baterías antes de acopiar.",
     formaNombre: "Equipos electrónicos en desuso..."
   },
@@ -179,7 +179,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "CUALQUIER OTRO RESIDUO",
     envase: "recipiente hermético con contención secundaria transparente y etiqueta de advertencia",
     declaracion: "En evaluación / consultar CSBQR",
-    basile: "A1180 (orientativo)",
+    basilea: "A1180",
     nota: "AISLAR DE INMEDIATO. Requiere evaluación por el CSBQR.",
     formaNombre: "Residuo químico no identificado..."
   },
@@ -192,7 +192,7 @@ export const CATEGORIAS: Record<CategoriaId, Categoria> = {
     noAlmacenarCon: "CUALQUIER OTRO RESIDUO",
     envase: "contenedor blindado de plomo según isótopo",
     declaracion: "En evaluación / consultar CSBQR",
-    basile: "IPEN",
+    basilea: "IPEN",
     nota: "notificación inmediata al Oficial de Radioprotección.",
     formaNombre: "Muestra con actividad radiactiva..."
   }
