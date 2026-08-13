@@ -3,7 +3,13 @@
  * TypeScript client for communicating with the FastAPI backend
  */
 
-import { EntradaResiduo, EstadoFisico, ModoMedicion, Origen, Resultado, Unidad, Veredicto } from './tipos';
+import { ModoMedicion, Unidad, Veredicto } from './tipos';
+
+// Este cliente es el del panel del CSBQR: consulta, exporta e imprime.
+// No expone funciones de alta de residuos a propósito. Declarar es tarea de
+// la app móvil, que es donde están la balanza, la cámara y el envase.
+// Mantener aquí un segundo camino de captura fue el origen de que web y móvil
+// declararan pesos distintos para la misma medición.
 
 // ============================================================================
 // Configuration
@@ -26,32 +32,6 @@ interface ApiResponse<T> {
   timestamp?: string;
 }
 
-/**
- * Classification request format for backend
- */
-interface ClasificacionRequest {
-  dependencia: string;
-  laboratorio: string;
-  actividad: string;
-  origen: string;
-  responsable: string;
-  elaborado_por?: string;
-  fecha: string;
-  descripcion: string;
-  insumos: string[];
-  estado_fisico: string;
-  peso_bruto_g?: number;
-  tara_g: number;
-  cantidad?: number;
-  unidad?: Unidad;
-  ph?: number;
-  foto_url?: string;
-  es_punzocortante: boolean;
-  es_biologico: boolean;
-  es_aerosol: boolean;
-  es_envase_vacio: boolean;
-  desconocido: boolean;
-}
 
 /**
  * Classification result from backend
@@ -130,29 +110,6 @@ export interface Registro {
   residuos?: DeclaracionResumen[];
 }
 
-/** Un residuo declarado dentro de un registro ya abierto. */
-export interface ResiduoDeRegistro {
-  actividad: string;
-  origen: Origen;
-  /** Responsable de la generación de este residuo, no el encargado del laboratorio. */
-  responsable: string;
-  /** Si se omite, se usa la fecha del registro. */
-  fecha?: string;
-  descripcion: string;
-  insumos: string[];
-  estadoFisico: EstadoFisico;
-  pesoBrutoG?: number;
-  taraG?: number;
-  cantidad?: number;
-  unidad?: Unidad;
-  ph?: number;
-  fotoUrl?: string;
-  esPunzocortante?: boolean;
-  esBiologico?: boolean;
-  esAerosol?: boolean;
-  esEnvaseVacio?: boolean;
-  desconocido?: boolean;
-}
 
 export interface DeclaracionResumen {
   id_residuo: string;
@@ -259,82 +216,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
 // Utility Functions
 // ============================================================================
 
-/**
- * Convert frontend EntradaResiduo to backend ClasificacionRequest
- */
-function convertToBackendRequest(entrada: EntradaResiduo): ClasificacionRequest {
-  // El peso bruto y la tara viajan crudos, en gramos, tal como se midieron en
-  // balanza. El backend es el único lugar donde se resta la tara y se convierte
-  // a kilogramos. Antes se enviaba aquí el peso ya neto, de modo que el backend
-  // volvía a descontar la tara y el peso declarado quedaba subestimado.
-  const taraG = entrada.taraG || 0;
 
-  return {
-    dependencia: entrada.dependencia,
-    laboratorio: entrada.laboratorio,
-    actividad: entrada.actividad,
-    origen: entrada.origen,
-    responsable: entrada.responsable,
-    elaborado_por: entrada.elaboradoPor,
-    fecha: entrada.fecha,
-    descripcion: entrada.descripcion,
-    insumos: entrada.insumos,
-    estado_fisico: entrada.estadoFisico,
-    peso_bruto_g: entrada.pesoBrutoG,
-    tara_g: taraG,
-    cantidad: entrada.cantidad,
-    unidad: entrada.unidad,
-    ph: entrada.ph,
-    foto_url: entrada.fotoUrl,
-    es_punzocortante: entrada.esPunzocortante || false,
-    es_biologico: entrada.esBiologico || false,
-    es_aerosol: entrada.esAerosol || false,
-    es_envase_vacio: entrada.esEnvaseVacio || false,
-    desconocido: entrada.desconocido || false,
-  };
-}
-
-/**
- * Convert backend result to frontend Resultado type
- */
-function convertToFrontendResult(backend: ClasificacionResultado, entrada: EntradaResiduo): Resultado {
-  // Note: This is a simplified conversion. You may need to adjust based on actual category data
-  return {
-    idResiduo: backend.id_residuo,
-    nombre: backend.nombre_normalizado,
-    categoria: {
-      id: backend.categoria_id as any,
-      n: 0, // Would need to map from backend
-      nombre: backend.categoria_nombre,
-      caracteristica: backend.caracteristica_principal as any,
-      grupo: backend.grupo_compatibilidad as any,
-      noAlmacenarCon: backend.no_mezclar_con.join(', '),
-      envase: backend.envase_recomendado,
-      declaracion: backend.clase_declaracion_sunat as any,
-      basilea: backend.clase_basilea,
-      nota: '',
-      formaNombre: backend.nombre_normalizado,
-    },
-    caracteristica: backend.caracteristica_principal as any,
-    declaracion: backend.clase_declaracion_sunat as any,
-    basilea: backend.clase_basilea,
-    grupo: backend.grupo_compatibilidad as any,
-    noMezclarCon: backend.no_mezclar_con,
-    envase: backend.envase_recomendado,
-    observaciones: backend.observaciones,
-    confianza: backend.confianza as any,
-    narrativa: backend.narrativa,
-    pictogramas: backend.pictogramas_ghs as any,
-    escalar: backend.escalar_csbqr,
-    fecha: backend.fecha || entrada.fecha,
-    cantidad: backend.cantidad,
-    unidad: backend.unidad,
-    modoMedicion: backend.modo_medicion,
-    laboratorio: entrada.laboratorio,
-    dependencia: entrada.dependencia,
-    responsable: entrada.responsable,
-  };
-}
 
 // ============================================================================
 // API Endpoints
@@ -348,24 +230,6 @@ export async function healthCheck(): Promise<{ status: string }> {
   return handleResponse(response);
 }
 
-/**
- * Classify a waste stream
- * POST /api/v1/clasificar
- */
-export async function clasificarResiduos(entrada: EntradaResiduo): Promise<Resultado> {
-  const backendRequest = convertToBackendRequest(entrada);
-
-  const response = await fetch(`${API_BASE_URL}/api/v1/clasificar`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(backendRequest),
-  });
-
-  const resultado = await handleResponse<ClasificacionResultado>(response);
-  return convertToFrontendResult(resultado, entrada);
-}
 
 /**
  * Get persisted declarations for dashboard and collection-point selection.
@@ -406,37 +270,6 @@ export async function escalarAlCSBQR(idResiduo: string): Promise<void> {
   await handleResponse<{ id_residuo: string; escalar_csbqr: boolean }>(response);
 }
 
-/**
- * Open a declaration visit.
- * POST /api/v1/registros
- *
- * Contra el código devuelto se declaran después todos los residuos. Es lo que
- * sustituye al circuito de dos formularios encadenados por correo.
- */
-export async function abrirRegistro(datos: {
-  dependencia: string;
-  laboratorio: string;
-  responsableEncargado: string;
-  fecha: string;
-  elaboradoPor?: string;
-  telefonoContacto?: string;
-  comentariosGenerales?: string;
-}): Promise<Registro> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/registros`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      dependencia: datos.dependencia,
-      laboratorio: datos.laboratorio,
-      responsable_encargado: datos.responsableEncargado,
-      fecha: datos.fecha,
-      elaborado_por: datos.elaboradoPor,
-      telefono_contacto: datos.telefonoContacto,
-      comentarios_generales: datos.comentariosGenerales,
-    }),
-  });
-  return handleResponse<Registro>(response);
-}
 
 /** GET /api/v1/registros */
 export async function obtenerRegistros(
@@ -466,47 +299,6 @@ export async function obtenerRegistro(idRegistro: string): Promise<Registro> {
   return handleResponse<Registro>(response);
 }
 
-/**
- * Declare one waste container inside an open visit.
- * POST /api/v1/registros/{id}/residuos
- */
-export async function declararResiduo(
-  idRegistro: string,
-  residuo: ResiduoDeRegistro
-): Promise<Resultado> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/registros/${idRegistro}/residuos`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      actividad: residuo.actividad,
-      origen: residuo.origen,
-      responsable: residuo.responsable,
-      fecha: residuo.fecha,
-      descripcion: residuo.descripcion,
-      insumos: residuo.insumos,
-      estado_fisico: residuo.estadoFisico,
-      peso_bruto_g: residuo.pesoBrutoG,
-      tara_g: residuo.taraG ?? 0,
-      cantidad: residuo.cantidad,
-      unidad: residuo.unidad,
-      ph: residuo.ph,
-      foto_url: residuo.fotoUrl,
-      es_punzocortante: residuo.esPunzocortante ?? false,
-      es_biologico: residuo.esBiologico ?? false,
-      es_aerosol: residuo.esAerosol ?? false,
-      es_envase_vacio: residuo.esEnvaseVacio ?? false,
-      desconocido: residuo.desconocido ?? false,
-    }),
-  });
-  const resultado = await handleResponse<ClasificacionResultado>(response);
-  return convertToFrontendResult(resultado, {
-    dependencia: '', laboratorio: '', actividad: residuo.actividad,
-    origen: residuo.origen, responsable: residuo.responsable,
-    fecha: residuo.fecha ?? '', descripcion: residuo.descripcion,
-    insumos: residuo.insumos, estadoFisico: residuo.estadoFisico,
-    pesoBrutoG: residuo.pesoBrutoG,
-  });
-}
 
 /**
  * Advance the waste lifecycle, recording the matching kardex movement.
@@ -689,51 +481,12 @@ export async function descargarExcel(
 }
 
 // ============================================================================
-// Batch Operations
-// ============================================================================
-
-/**
- * Classify multiple waste streams in parallel
- */
-export async function clasificarMultiples(
-  entradas: EntradaResiduo[]
-): Promise<Resultado[]> {
-  const promises = entradas.map(entrada => clasificarResiduos(entrada));
-  return Promise.all(promises);
-}
-
-/**
- * Classify with retry logic
- */
-export async function clasificarConReintentos(
-  entrada: EntradaResiduo,
-  maxReintentos: number = 3,
-  delayMs: number = 1000
-): Promise<Resultado> {
-  let ultimoError: Error | null = null;
-
-  for (let intento = 0; intento < maxReintentos; intento++) {
-    try {
-      return await clasificarResiduos(entrada);
-    } catch (error) {
-      ultimoError = error as Error;
-      if (intento < maxReintentos - 1) {
-        await new Promise(resolve => setTimeout(resolve, delayMs));
-      }
-    }
-  }
-
-  throw ultimoError;
-}
-
-// ============================================================================
 // Export Summary
 // ============================================================================
 
 export const api = {
   // Core endpoints
   healthCheck,
-  clasificarResiduos,
   verificarCompatibilidad,
   obtenerBenchmarkHistorico,
 
@@ -743,10 +496,6 @@ export const api = {
   obtenerEtiquetaPDF,
   descargarEtiqueta,
   descargarExcel,
-
-  // Batch operations
-  clasificarMultiples,
-  clasificarConReintentos,
 
   // Utilities
   ApiError,

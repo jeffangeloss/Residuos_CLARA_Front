@@ -3,26 +3,10 @@
 import React, { useEffect, useState } from "react";
 import { 
   ShieldAlert, 
-  FlaskConical, 
-  CheckCircle2, 
-  AlertTriangle, 
   Printer, 
   Download, 
   FileSpreadsheet, 
-  PlusCircle, 
-  Search, 
-  Copy, 
-  ChevronRight, 
-  Sparkles, 
-  ArrowLeft,
-  X,
-  Camera,
-  Upload,
-  Layers,
-  Lock,
-  Calendar,
-  User,
-  Building2,
+  Smartphone, 
   FileText,
   Loader
 } from "lucide-react";
@@ -31,7 +15,7 @@ import {
 // resuelve contra la tabla `reglas_incompatibilidad`. Esta pantalla no debe
 // tener su propia copia: la RF-05 exige una única fuente de verdad.
 import { DEPENDENCIAS, LABORATORIOS_POR_DEPENDENCIA } from "@/lib/catalogos";
-import { clasificarResiduos, verificarCompatibilidad, exportarDeclaracion, exportarTraslado, obtenerEtiquetaPDF, descargarEtiqueta, obtenerDeclaraciones, escalarAlCSBQR, ApiError } from "@/lib/api";
+import { verificarCompatibilidad, exportarDeclaracion, exportarTraslado, obtenerEtiquetaPDF, descargarEtiqueta, obtenerDeclaraciones, ApiError } from "@/lib/api";
 import type { DeclaracionResumen, EstadoResiduo } from "@/lib/api";
 import type { EntradaResiduo, Resultado, CategoriaId, Veredicto } from "@/lib/tipos";
 
@@ -54,47 +38,31 @@ const ESTADO_ESTILO: Record<EstadoResiduo, string> = {
 };
 
 export default function Home() {
-  // Navigation State: 1..7 (Corresponde a las 7 pantallas de Figma)
+  // Pantallas del panel: 1 inicio · 4 etiqueta · 5 compatibilidad ·
+  // 6 declaración del período · 7 panel CSBQR.
   const [activeScreen, setActiveScreen] = useState<number>(1);
-  const [activeStep, setActiveStep] = useState<number>(1); // Paso del asistente (1..4)
 
-  // Form State para la Pantalla 2 (Asistente)
-  const [dependencia, setDependencia] = useState<string>("Ingeniería Industrial");
+  // Contexto de consulta del panel: acota lo que se lista y se exporta.
   const [laboratorio, setLaboratorio] = useState<string>("Química General");
-  const [actividad, setActividad] = useState<string>("Recuperación redox de cobre metálico");
   const [origen, setOrigen] = useState<"Académico" | "Proyecto">("Académico");
   const [responsable, setResponsable] = useState<string>("Lic. Álvarez");
   const [fecha, setFecha] = useState<string>("2026-08-11");
-  const [descripcionText, setDescripcionText] = useState<string>(
-    "Reacción de desplazamiento redox: el hierro desplaza al cobre del sulfato de cobre(II). Se decantó y lavó el sólido."
-  );
-  
   // Insumos en fichas eliminables
-  const [insumoInput, setInsumoInput] = useState<string>("");
   const [insumosList, setInsumosList] = useState<string[]>([
     "sulfato de cobre(II) 1.0 mol/L",
     "hierro en polvo"
   ]);
 
   // Switches
-  const [esPunzocortante, setEsPunzocortante] = useState<boolean>(false);
-  const [esBiologico, setEsBiologico] = useState<boolean>(false);
-  const [esEnvaseVacio, setEsEnvaseVacio] = useState<boolean>(false);
-  const [desconocido, setDesconocido] = useState<boolean>(false);
 
   // Paso 3: Cantidad y Envase
   const [estadoFisico, setEstadoFisico] = useState<"Líquido" | "Sólido">("Líquido");
   const [pesoBrutoG, setPesoBrutoG] = useState<number>(2600); // 2.6 kg bruto
   const [taraG, setTaraG] = useState<number>(200); // 200 g tara
   const [ph, setPh] = useState<string>("3.5");
-  const [fotoAdjunta, setFotoAdjunta] = useState<boolean>(true);
 
   // Estado del Resultado (Pantalla 3)
-  const [esNoIdentificado, setEsNoIdentificado] = useState<boolean>(false);
-  const [copiadoIdx, setCopiadoIdx] = useState<number | null>(null);
   const [apiResultado, setApiResultado] = useState<Resultado | null>(null);
-  const [apiLoading, setApiLoading] = useState<boolean>(false);
-  const [apiError, setApiError] = useState<string | null>(null);
 
   // Estado del Punto de Acopio (Pantalla 5)
   const [selectedAcopioResiduos, setSelectedAcopioResiduos] = useState<string[]>([]);
@@ -145,64 +113,7 @@ export default function Home() {
   const noIdentificadas = declaraciones.filter((declaracion) => declaracion.confianza === "Bajo").length;
 
   // Agregar insumo en ficha
-  const handleAddInsumo = () => {
-    if (insumoInput.trim()) {
-      setInsumosList([...insumosList, insumoInput.trim()]);
-      setInsumoInput("");
-    }
-  };
 
-  const handleRemoveInsumo = (index: number) => {
-    setInsumosList(insumosList.filter((_, i) => i !== index));
-  };
-
-  // Llamada a la API para clasificar residuo
-  const handleClasificar = async () => {
-    // Reset errors
-    setApiError(null);
-    setApiLoading(true);
-
-    try {
-      // Build the EntradaResiduo object from form state
-      const entrada: EntradaResiduo = {
-        dependencia,
-        laboratorio,
-        actividad,
-        origen: origen as "Académico" | "Proyecto",
-        responsable,
-        elaboradoPor: undefined,
-        fecha,
-        descripcion: descripcionText,
-        insumos: insumosList,
-        estadoFisico: estadoFisico as "Líquido" | "Sólido",
-        pesoBrutoG,
-        taraG,
-        ph: ph ? parseFloat(ph) : undefined,
-        fotoUrl: fotoAdjunta ? "placeholder-url" : undefined,
-        esPunzocortante,
-        esBiologico,
-        esAerosol: false,
-        esEnvaseVacio: esEnvaseVacio,
-        desconocido,
-      };
-
-      // Call the API
-      const resultado = await clasificarResiduos(entrada);
-
-      // Store result and navigate
-      setApiResultado(resultado);
-      setEsNoIdentificado(resultado.confianza === "Bajo"); // Auto-detect low confidence
-      setApiLoading(false);
-      setActiveScreen(3);
-    } catch (error) {
-      const message =
-        error instanceof ApiError
-          ? `${error.message}${error.data?.error ? ": " + error.data.error : ""}`
-          : String(error);
-      setApiError(message);
-      setApiLoading(false);
-    }
-  };
 
   // Handler para verificar compatibilidad en punto de acopio
   const handleVerificarCompatibilidad = async () => {
@@ -399,7 +310,8 @@ export default function Home() {
           </div>
         </div>
 
-        {/* NAVEGADOR DE LAS 7 PANTALLAS DESIGNADAS EN FIGMA */}
+        {/* Panel del CSBQR: consulta, exportación e impresión.
+            La declaración de residuos se hace desde la app móvil. */}
         <div className="bg-[#1F3B5B] text-white overflow-x-auto scrollbar-none">
           <div className="max-w-7xl mx-auto px-2 flex space-x-1 py-1.5 text-xs whitespace-nowrap">
             <button
@@ -408,47 +320,7 @@ export default function Home() {
                 activeScreen === 1 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
               }`}
             >
-              1. Inicio
-            </button>
-            <button
-              onClick={() => setActiveScreen(2)}
-              className={`px-3 py-1.5 rounded-md font-medium transition ${
-                activeScreen === 2 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
-              }`}
-            >
-              2. Asistente (4 Pasos)
-            </button>
-            <button
-              onClick={() => setActiveScreen(3)}
-              className={`px-3 py-1.5 rounded-md font-medium transition ${
-                activeScreen === 3 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
-              }`}
-            >
-              3. Resultado
-            </button>
-            <button
-              onClick={() => setActiveScreen(4)}
-              className={`px-3 py-1.5 rounded-md font-medium transition ${
-                activeScreen === 4 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
-              }`}
-            >
-              4. Etiqueta (10×15cm)
-            </button>
-            <button
-              onClick={() => setActiveScreen(5)}
-              className={`px-3 py-1.5 rounded-md font-medium transition ${
-                activeScreen === 5 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
-              }`}
-            >
-              5. Punto Acopio
-            </button>
-            <button
-              onClick={() => setActiveScreen(6)}
-              className={`px-3 py-1.5 rounded-md font-medium transition ${
-                activeScreen === 6 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
-              }`}
-            >
-              6. Declaración Período
+              Inicio
             </button>
             <button
               onClick={() => setActiveScreen(7)}
@@ -456,7 +328,31 @@ export default function Home() {
                 activeScreen === 7 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
               }`}
             >
-              7. Panel CSBQR
+              Panel CSBQR
+            </button>
+            <button
+              onClick={() => setActiveScreen(6)}
+              className={`px-3 py-1.5 rounded-md font-medium transition ${
+                activeScreen === 6 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
+              }`}
+            >
+              Declaración del período
+            </button>
+            <button
+              onClick={() => setActiveScreen(4)}
+              className={`px-3 py-1.5 rounded-md font-medium transition ${
+                activeScreen === 4 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
+              }`}
+            >
+              Etiqueta
+            </button>
+            <button
+              onClick={() => setActiveScreen(5)}
+              className={`px-3 py-1.5 rounded-md font-medium transition ${
+                activeScreen === 5 ? "bg-[#EE7623] text-white" : "text-gray-300 hover:text-white"
+              }`}
+            >
+              Compatibilidad
             </button>
           </div>
         </div>
@@ -467,17 +363,20 @@ export default function Home() {
       ═══════════════════════════════════════════════════════════════ */}
       {activeScreen === 1 && (
         <main className="max-w-md mx-auto sm:max-w-2xl px-4 py-6">
-          {/* Botón Principal Naranja A Todo Ancho */}
-          <button
-            onClick={() => {
-              setActiveStep(1);
-              setActiveScreen(2);
-            }}
-            className="w-full bg-[#EE7623] hover:bg-[#d96516] text-white py-4 px-6 rounded-xl font-semibold text-lg shadow-md flex items-center justify-center space-x-2 transition min-h-[48px] active:scale-[0.99]"
-          >
-            <PlusCircle className="w-6 h-6" />
-            <span>Declarar un residuo</span>
-          </button>
+          {/* La captura vive en la app móvil: es donde está la balanza, la
+              cámara y el envase. Mantener aquí un segundo formulario duplicaba
+              la clasificación y fue el origen de que web y móvil declararan
+              pesos distintos para la misma medición. */}
+          <div className="w-full bg-[#EAF2FB] border border-[#C9DCF0] text-[#1F3B5B] py-4 px-6 rounded-xl flex items-start space-x-3">
+            <Smartphone className="w-6 h-6 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">Las declaraciones se registran desde la app móvil</p>
+              <p className="text-sm text-[#3F4A5A] mt-0.5">
+                Este panel sirve para consultar el historial, revisar los escalamientos
+                del CSBQR, generar los formatos oficiales y reimprimir etiquetas.
+              </p>
+            </div>
+          </div>
 
           {/* Tarjetas de Resumen en Fila */}
           <div className="grid grid-cols-2 gap-4 mt-6">
@@ -552,593 +451,6 @@ export default function Home() {
           </div>
         </main>
       )}
-
-      {/* ═══════════════════════════════════════════════════════════════
-          PANTALLA 2 — DECLARAR UN RESIDUO (ASISTENTE 4 PASOS)
-      ═══════════════════════════════════════════════════════════════ */}
-      {activeScreen === 2 && (
-        <main className="max-w-md mx-auto sm:max-w-2xl px-4 py-6">
-          {/* Stepper Superior */}
-          <div className="bg-white p-4 rounded-xl border border-[#E2E6EC] mb-6 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className={`flex items-center space-x-1 ${activeStep === 1 ? "text-[#EE7623]" : "text-[#6B7688]"}`}>
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs ${activeStep === 1 ? "bg-[#EE7623] text-white" : "bg-gray-200"}`}>1</span>
-                <span className="hidden sm:inline">Actividad</span>
-              </span>
-              <ChevronRight className="w-4 h-4 text-gray-400" />
-              <span className={`flex items-center space-x-1 ${activeStep === 2 ? "text-[#EE7623]" : "text-[#6B7688]"}`}>
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs ${activeStep === 2 ? "bg-[#EE7623] text-white" : "bg-gray-200"}`}>2</span>
-                <span className="hidden sm:inline">Composición</span>
-              </span>
-              <ChevronRight className="w-4 h-4 text-gray-400" />
-              <span className={`flex items-center space-x-1 ${activeStep === 3 ? "text-[#EE7623]" : "text-[#6B7688]"}`}>
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs ${activeStep === 3 ? "bg-[#EE7623] text-white" : "bg-gray-200"}`}>3</span>
-                <span className="hidden sm:inline">Cantidad/Envase</span>
-              </span>
-              <ChevronRight className="w-4 h-4 text-gray-400" />
-              <span className={`flex items-center space-x-1 ${activeStep === 4 ? "text-[#EE7623]" : "text-[#6B7688]"}`}>
-                <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs ${activeStep === 4 ? "bg-[#EE7623] text-white" : "bg-gray-200"}`}>4</span>
-                <span className="hidden sm:inline">Revisión</span>
-              </span>
-            </div>
-          </div>
-
-          {/* PASO 1 — ACTIVIDAD */}
-          {activeStep === 1 && (
-            <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] space-y-4 shadow-sm">
-              <h2 className="text-lg font-bold text-[#1F3B5B]">Paso 1: Origen y Actividad</h2>
-              
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Dependencia</label>
-                <select
-                  value={dependencia}
-                  onChange={(e) => setDependencia(e.target.value)}
-                  className="w-full p-3 border border-[#E2E6EC] rounded-lg text-sm bg-white text-[#3F4A5A] font-medium"
-                >
-                  {DEPENDENCIAS.map((d) => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Laboratorio / Tópico</label>
-                <select
-                  value={laboratorio}
-                  onChange={(e) => setLaboratorio(e.target.value)}
-                  className="w-full p-3 border border-[#E2E6EC] rounded-lg text-sm bg-white text-[#3F4A5A] font-medium"
-                >
-                  {(LABORATORIOS_POR_DEPENDENCIA[dependencia] || ["Química General"]).map((l) => (
-                    <option key={l} value={l}>{l}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Origen de la generación</label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setOrigen("Académico")}
-                    className={`py-3 rounded-lg border text-sm font-semibold transition min-h-[48px] ${
-                      origen === "Académico" ? "border-[#EE7623] bg-[#FDF0E6] text-[#EE7623]" : "border-[#E2E6EC] text-[#3F4A5A]"
-                    }`}
-                  >
-                    Académico
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOrigen("Proyecto")}
-                    className={`py-3 rounded-lg border text-sm font-semibold transition min-h-[48px] ${
-                      origen === "Proyecto" ? "border-[#EE7623] bg-[#FDF0E6] text-[#EE7623]" : "border-[#E2E6EC] text-[#3F4A5A]"
-                    }`}
-                  >
-                    Proyecto
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Nombre de la actividad</label>
-                <input
-                  type="text"
-                  value={actividad}
-                  onChange={(e) => setActividad(e.target.value)}
-                  className="w-full p-3 border border-[#E2E6EC] rounded-lg text-sm text-[#3F4A5A]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Responsable</label>
-                  <input
-                    type="text"
-                    value={responsable}
-                    onChange={(e) => setResponsable(e.target.value)}
-                    className="w-full p-3 border border-[#E2E6EC] rounded-lg text-sm text-[#3F4A5A]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Fecha</label>
-                  <input
-                    type="date"
-                    value={fecha}
-                    onChange={(e) => setFecha(e.target.value)}
-                    className="w-full p-3 border border-[#E2E6EC] rounded-lg text-sm text-[#3F4A5A]"
-                  />
-                </div>
-              </div>
-
-              <button
-                onClick={() => setActiveStep(2)}
-                className="w-full bg-[#EE7623] text-white py-3 rounded-lg font-semibold mt-4 shadow-sm min-h-[48px]"
-              >
-                Continuar a Composición
-              </button>
-            </div>
-          )}
-
-          {/* PASO 2 — COMPOSICIÓN */}
-          {activeStep === 2 && (
-            <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] space-y-4 shadow-sm">
-              <h2 className="text-lg font-bold text-[#1F3B5B]">Paso 2: Composición del Residuo</h2>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">¿Qué hiciste?</label>
-                <textarea
-                  value={descripcionText}
-                  onChange={(e) => setDescripcionText(e.target.value)}
-                  rows={3}
-                  className="w-full p-3 border border-[#E2E6EC] rounded-lg text-sm text-[#3F4A5A]"
-                  placeholder="Describa la reacción o procedimiento..."
-                />
-              </div>
-
-              {/* Insumos en Fichas Eliminables */}
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Insumos usados</label>
-                <div className="flex space-x-2 mb-2">
-                  <input
-                    type="text"
-                    value={insumoInput}
-                    onChange={(e) => setInsumoInput(e.target.value)}
-                    placeholder="Ej. Ácido Sulfúrico 98%"
-                    className="flex-1 p-3 border border-[#E2E6EC] rounded-lg text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddInsumo}
-                    className="bg-[#1F3B5B] text-white px-4 rounded-lg text-sm font-semibold min-h-[48px]"
-                  >
-                    Agregar
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {insumosList.map((ins, idx) => (
-                    <span
-                      key={idx}
-                      className="bg-[#FDF0E6] text-[#EE7623] border border-[#EE7623]/30 px-3 py-1.5 rounded-full text-xs font-medium flex items-center space-x-1.5"
-                    >
-                      <span>{ins}</span>
-                      <button
-                        onClick={() => handleRemoveInsumo(idx)}
-                        className="hover:text-red-600 font-bold"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* Interruptores Especiales */}
-              <div className="pt-3 border-t border-[#E2E6EC] space-y-3">
-                <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-xs font-medium text-[#3F4A5A]">Contiene punzocortantes</span>
-                  <input
-                    type="checkbox"
-                    checked={esPunzocortante}
-                    onChange={(e) => setEsPunzocortante(e.target.checked)}
-                    className="w-5 h-5 accent-[#EE7623]"
-                  />
-                </label>
-                <label className="flex items-center justify-between cursor-pointer">
-                  <span className="text-xs font-medium text-[#3F4A5A]">Contiene material biológico</span>
-                  <input
-                    type="checkbox"
-                    checked={esBiologico}
-                    onChange={(e) => setEsBiologico(e.target.checked)}
-                    className="w-5 h-5 accent-[#EE7623]"
-                  />
-                </label>
-                
-                {/* Switch de Contingencia en Ámbar */}
-                <div className="p-3 bg-[#FCF3CF] rounded-lg border border-[#D68910]/30 mt-2">
-                  <label className="flex items-center justify-between cursor-pointer">
-                    <span className="text-xs font-bold text-[#D68910] flex items-center gap-1.5">
-                      <AlertTriangle className="w-4 h-4" />
-                      No sé qué contiene / Composición desconocida
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={desconocido}
-                      onChange={(e) => setDesconocido(e.target.checked)}
-                      className="w-5 h-5 accent-[#D68910]"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex space-x-2 pt-4">
-                <button
-                  onClick={() => setActiveStep(1)}
-                  className="w-1/3 border border-[#E2E6EC] text-[#3F4A5A] py-3 rounded-lg font-semibold min-h-[48px]"
-                >
-                  Atrás
-                </button>
-                <button
-                  onClick={() => setActiveStep(3)}
-                  className="w-2/3 bg-[#EE7623] text-white py-3 rounded-lg font-semibold shadow-sm min-h-[48px]"
-                >
-                  Continuar a Cantidad
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* PASO 3 — CANTIDAD Y ENVASE */}
-          {activeStep === 3 && (
-            <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] space-y-4 shadow-sm">
-              <h2 className="text-lg font-bold text-[#1F3B5B]">Paso 3: Cantidad y Envase</h2>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Estado físico</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(["Líquido", "Sólido"] as const).map((ef) => (
-                    <button
-                      key={ef}
-                      type="button"
-                      onClick={() => setEstadoFisico(ef)}
-                      className={`py-3 rounded-lg border text-xs font-semibold transition min-h-[48px] ${
-                        estadoFisico === ef ? "border-[#EE7623] bg-[#FDF0E6] text-[#EE7623]" : "border-[#E2E6EC] text-[#3F4A5A]"
-                      }`}
-                    >
-                      {ef}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Unidad KG Fija No Editable */}
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Peso Bruto (Balanza)</label>
-                <div className="flex items-center border border-[#E2E6EC] rounded-lg overflow-hidden">
-                  <input
-                    type="number"
-                    value={pesoBrutoG}
-                    onChange={(e) => setPesoBrutoG(Number(e.target.value))}
-                    className="flex-1 p-3 text-sm font-semibold text-[#1F3B5B]"
-                  />
-                  <span className="bg-gray-100 px-4 py-3 text-xs font-bold text-[#6B7688] border-l border-[#E2E6EC]">
-                    gramos (g)
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#6B7688] mt-1">
-                  Peso Neto Calculado: <strong className="text-[#1F3B5B]">{pesoNetoKg} kg</strong> (Fórmula: Bruto − Tara)
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Tara del envase (g)</label>
-                <input
-                  type="number"
-                  value={taraG}
-                  onChange={(e) => setTaraG(Number(e.target.value))}
-                  className="w-full p-3 border border-[#E2E6EC] rounded-lg text-sm text-[#3F4A5A]"
-                />
-              </div>
-
-              {estadoFisico === "Líquido" && (
-                <div>
-                  <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">pH medido (Opcional)</label>
-                  <input
-                    type="text"
-                    value={ph}
-                    onChange={(e) => setPh(e.target.value)}
-                    placeholder="ej. 3.5"
-                    className="w-full p-3 border border-[#E2E6EC] rounded-lg text-sm text-[#3F4A5A]"
-                  />
-                  <span className="text-[11px] text-[#6B7688]">Si no se midió, dejar vacío (se estimará por categoría).</span>
-                </div>
-              )}
-
-              {/* Subida de Foto */}
-              <div>
-                <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Foto del envase</label>
-                <button
-                  type="button"
-                  onClick={() => setFotoAdjunta(true)}
-                  className="w-full p-4 border-2 border-dashed border-[#EE7623]/40 rounded-xl bg-[#FDF0E6]/50 flex flex-col items-center justify-center text-[#EE7623] hover:bg-[#FDF0E6] transition min-h-[48px]"
-                >
-                  <Camera className="w-6 h-6 mb-1" />
-                  <span className="text-xs font-bold">
-                    {fotoAdjunta ? "✓ Foto adjuntada (envase.jpg)" : "Tomar o adjuntar foto"}
-                  </span>
-                </button>
-              </div>
-
-              <div className="flex space-x-2 pt-4">
-                <button
-                  onClick={() => setActiveStep(2)}
-                  className="w-1/3 border border-[#E2E6EC] text-[#3F4A5A] py-3 rounded-lg font-semibold min-h-[48px]"
-                >
-                  Atrás
-                </button>
-                <button
-                  onClick={() => setActiveStep(4)}
-                  className="w-2/3 bg-[#EE7623] text-white py-3 rounded-lg font-semibold shadow-sm min-h-[48px]"
-                >
-                  Ir a Revisión
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* PASO 4 — REVISIÓN */}
-          {activeStep === 4 && (
-            <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] space-y-4 shadow-sm">
-              <h2 className="text-lg font-bold text-[#1F3B5B]">Paso 4: Revisión del Registro</h2>
-
-              <div className="space-y-3 text-xs divide-y divide-[#E2E6EC]">
-                <div className="pt-2 flex justify-between">
-                  <div>
-                    <span className="text-[#6B7688] block">Laboratorio</span>
-                    <strong className="text-[#1F3B5B] text-sm">{laboratorio} ({dependencia})</strong>
-                  </div>
-                  <button onClick={() => setActiveStep(1)} className="text-[#EE7623] font-bold">Editar</button>
-                </div>
-
-                <div className="pt-2 flex justify-between">
-                  <div>
-                    <span className="text-[#6B7688] block">Composición</span>
-                    <strong className="text-[#1F3B5B] text-sm">{insumosList.join(", ")}</strong>
-                  </div>
-                  <button onClick={() => setActiveStep(2)} className="text-[#EE7623] font-bold">Editar</button>
-                </div>
-
-                <div className="pt-2 flex justify-between">
-                  <div>
-                    <span className="text-[#6B7688] block">Cantidad Neto</span>
-                    <strong className="text-[#1F3B5B] text-sm">{pesoNetoKg} kg ({pesoBrutoG}g bruto)</strong>
-                  </div>
-                  <button onClick={() => setActiveStep(3)} className="text-[#EE7623] font-bold">Editar</button>
-                </div>
-              </div>
-
-              <button
-                onClick={handleClasificar}
-                disabled={apiLoading}
-                className="w-full bg-[#EE7623] hover:bg-[#d96516] disabled:bg-gray-400 disabled:cursor-not-allowed text-white py-4 rounded-xl font-bold text-base shadow-md mt-4 flex items-center justify-center space-x-2 min-h-[48px] transition"
-              >
-                {apiLoading ? (
-                  <>
-                    <Loader className="w-5 h-5 animate-spin" />
-                    <span>Clasificando...</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-5 h-5" />
-                    <span>Clasificar Residuo</span>
-                  </>
-                )}
-              </button>
-            </div>
-          )}
-        </main>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════════════
-          PANTALLA 3 — RESULTADO DE LA CLASIFICACIÓN (CORAZÓN DEL APP)
-      ═══════════════════════════════════════════════════════════════ */}
-      {activeScreen === 3 && (
-        <main className="max-w-md mx-auto sm:max-w-2xl px-4 py-6 space-y-5">
-          {/* LOADING STATE */}
-          {apiLoading && (
-            <div className="bg-white p-8 rounded-xl border border-[#E2E6EC] shadow-sm text-center">
-              <Loader className="w-8 h-8 animate-spin text-[#EE7623] mx-auto mb-3" />
-              <p className="text-sm font-semibold text-[#3F4A5A]">Analizando residuo...</p>
-              <p className="text-xs text-[#6B7688] mt-1">Por favor espera mientras el sistema classifica</p>
-            </div>
-          )}
-
-          {/* ERROR STATE */}
-          {apiError && !apiLoading && (
-            <div className="bg-[#FADBD8] border-l-4 border-[#C0392B] p-4 rounded-r-xl">
-              <div className="flex items-start space-x-2">
-                <AlertTriangle className="w-5 h-5 text-[#C0392B] flex-shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold text-[#C0392B] text-sm">Error en la clasificación</p>
-                  <p className="text-xs text-[#C0392B] mt-1">{apiError}</p>
-                  <button
-                    onClick={() => {
-                      setApiError(null);
-                      setActiveScreen(2);
-                    }}
-                    className="mt-2 text-xs font-bold text-[#C0392B] underline"
-                  >
-                    Volver al formulario
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* RESULT STATE - Show when not loading and no error */}
-          {!apiLoading && !apiError && apiResultado && (
-            <>
-              {/* VARIANTE DE RIESGO: NO IDENTIFICADO */}
-              {esNoIdentificado ? (
-                <div className="space-y-4">
-                  <div className="bg-[#FCF3CF] border-l-4 border-[#D68910] p-4 rounded-r-xl">
-                    <div className="flex items-center space-x-2 text-[#D68910] font-bold text-sm">
-                      <AlertTriangle className="w-5 h-5" />
-                      <span>Aísla este envase y no lo muevas. Requiere confirmación del CSBQR</span>
-                    </div>
-                    <button
-                      onClick={async () => {
-                        if (!apiResultado?.idResiduo) return;
-                        try {
-                          await escalarAlCSBQR(apiResultado.idResiduo);
-                          setApiResultado({ ...apiResultado, escalar: true });
-                        } catch (error) {
-                          setApiError(error instanceof ApiError ? error.message : String(error));
-                        }
-                      }}
-                      className="mt-3 bg-[#D68910] text-white px-4 py-2 rounded-lg text-xs font-bold"
-                    >
-                      Avisar al CSBQR
-                    </button>
-                  </div>
-
-                  <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] shadow-sm">
-                    <h2 className="text-xl font-bold text-[#1F3B5B]">Residuo Químico No Identificado en Evaluación</h2>
-                    <div className="mt-2 flex items-center space-x-2">
-                      <span className="text-xs font-bold text-red-600">Nivel de Confianza: BAJO</span>
-                      <div className="flex space-x-1">
-                        <span className="w-3 h-2 bg-red-600 rounded-sm"></span>
-                        <span className="w-3 h-2 bg-gray-200 rounded-sm"></span>
-                        <span className="w-3 h-2 bg-gray-200 rounded-sm"></span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                /* VARIANTE NORMAL: CLASIFICADO CON ÉXITO */
-                <>
-                  {/* Encabezado Nombre Normalizado + Medidor de Confianza */}
-                  <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] shadow-sm">
-                    <h2 className="text-lg font-bold text-[#1F3B5B]">
-                      {apiResultado.nombre}
-                    </h2>
-                    <div className="mt-3 flex items-center justify-between border-t pt-3">
-                      <span className="text-xs font-bold text-[#1E8449]">Medidor de Confianza: {apiResultado.confianza}</span>
-                      <div className="flex space-x-1">
-                        {apiResultado.confianza === "Alto" && (
-                          <>
-                            <span className="w-4 h-2 bg-[#1E8449] rounded-sm"></span>
-                            <span className="w-4 h-2 bg-[#1E8449] rounded-sm"></span>
-                            <span className="w-4 h-2 bg-[#1E8449] rounded-sm"></span>
-                          </>
-                        )}
-                        {apiResultado.confianza === "Medio" && (
-                          <>
-                            <span className="w-4 h-2 bg-[#D68910] rounded-sm"></span>
-                            <span className="w-4 h-2 bg-[#D68910] rounded-sm"></span>
-                            <span className="w-4 h-2 bg-gray-200 rounded-sm"></span>
-                          </>
-                        )}
-                        {apiResultado.confianza === "Bajo" && (
-                          <>
-                            <span className="w-4 h-2 bg-red-600 rounded-sm"></span>
-                            <span className="w-4 h-2 bg-gray-200 rounded-sm"></span>
-                            <span className="w-4 h-2 bg-gray-200 rounded-sm"></span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Bloque 1: Sobre este residuo (Párrafo corrido en fondo naranja claro) */}
-                  <div className="bg-[#FDF0E6] p-5 rounded-xl border border-[#EE7623]/20">
-                    <h3 className="text-xs font-bold text-[#EE7623] uppercase tracking-wider mb-2">Sobre este residuo</h3>
-                    <p className="text-xs text-[#3F4A5A] leading-relaxed">
-                      {apiResultado.narrativa}
-                    </p>
-                  </div>
-
-                  {/* Bloque 2: Incompatibilidad Destacada en Rojo */}
-                  <div className="bg-[#FADBD8] border-l-4 border-[#C0392B] p-5 rounded-r-xl">
-                    <h3 className="text-xs font-bold text-[#C0392B] uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4" />
-                      No mezclar con
-                    </h3>
-                    <div className="flex flex-wrap gap-2">
-                      {apiResultado.noMezclarCon.map((item, idx) => (
-                        <span key={idx} className="bg-[#C0392B] text-white px-2.5 py-1 rounded-full text-xs font-bold">
-                          {item}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Bloque 3: Para la Declaración */}
-                  <div className="bg-white p-5 rounded-xl border border-[#E2E6EC] shadow-sm">
-                    <div className="flex justify-between items-center mb-4">
-                      <h3 className="text-sm font-bold text-[#1F3B5B]">Para la declaración</h3>
-                      <button 
-                        onClick={() => {
-                          const text = `Categoría: ${apiResultado.categoria.nombre}\nClasificación: ${apiResultado.declaracion}\nClase Basilea: ${apiResultado.basilea}\nEstado físico: ${apiResultado.categoria.envase}\nUnidad: kg\nEnvase: ${apiResultado.envase}`;
-                          navigator.clipboard.writeText(text);
-                          alert("Datos de declaración copiados al portapapeles.");
-                        }}
-                        className="text-xs text-[#EE7623] font-bold flex items-center gap-1"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        Copiar todo
-                      </button>
-                    </div>
-
-                    <div className="space-y-2 text-xs divide-y divide-[#E2E6EC]">
-                      <div className="flex justify-between py-1.5">
-                        <span className="text-[#6B7688]">Categoría interna</span>
-                        <span className="font-bold text-[#1F3B5B]">{apiResultado.categoria.nombre}</span>
-                      </div>
-                      <div className="flex justify-between py-1.5">
-                        <span className="text-[#6B7688]">Clasificación declaración</span>
-                        <span className="font-bold text-[#1F3B5B]">{apiResultado.declaracion}</span>
-                      </div>
-                      <div className="flex justify-between py-1.5">
-                        <span className="text-[#6B7688]">Clase Basilea</span>
-                        <span className="font-bold text-[#1F3B5B]">{apiResultado.basilea}</span>
-                      </div>
-                      <div className="flex justify-between py-1.5">
-                        <span className="text-[#6B7688]">Estado físico</span>
-                        <span className="font-bold text-[#1F3B5B]">{estadoFisico}</span>
-                      </div>
-                      <div className="flex justify-between py-1.5">
-                        <span className="text-[#6B7688]">Unidad</span>
-                        <span className="font-bold text-[#1F3B5B]">kg</span>
-                      </div>
-                      <div className="flex justify-between py-1.5">
-                        <span className="text-[#6B7688]">Envase</span>
-                        <span className="font-bold text-[#1F3B5B]">{apiResultado.envase}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Botones al Fondo */}
-                  <div className="grid grid-cols-2 gap-3 pt-2">
-                    <button
-                      onClick={() => setActiveScreen(4)}
-                      className="bg-[#EE7623] text-white py-3.5 px-4 rounded-xl font-bold text-sm shadow-md min-h-[48px]"
-                    >
-                  Ver etiqueta (10×15cm)
-                </button>
-                <button
-                  onClick={() => setActiveScreen(6)}
-                  className="bg-[#1F3B5B] text-white py-3.5 px-4 rounded-xl font-bold text-sm shadow-md min-h-[48px]"
-                >
-                  Añadir a la declaración
-                </button>
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </main>
-  )}
-
 
       {/* ═══════════════════════════════════════════════════════════════
           PANTALLA 4 — ETIQUETA IMPRIMIBLE (10×15 CM VERTICAL)
