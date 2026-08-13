@@ -59,8 +59,13 @@ export type GrupoCompatibilidad =
 
 export type Veredicto = "NUNCA" | "SEGREGAR" | "COMPATIBLE";
 
-export type EstadoFisico = "Líquido" | "Sólido" | "Gel / Lodo";
+// Solo dos estados: es lo que contemplan el formulario, el formato oficial y
+// los 856 registros históricos. "Gel / Lodo" solo existía en esta interfaz.
+export type EstadoFisico = "Líquido" | "Sólido";
 export type Origen = "Académico" | "Proyecto" | "Otros";
+// El formato oficial acepta ambas. 277 de los 856 registros históricos usan L.
+export type Unidad = "Kg" | "L";
+export type ModoMedicion = "pesaje" | "declarada";
 export type Confianza = "Alto" | "Medio" | "Bajo";
 
 export type PictogramaGHS =
@@ -100,8 +105,20 @@ export interface EntradaResiduo {
   descripcion: string;
   insumos: string[];
   estadoFisico: EstadoFisico;
-  cantidadKg?: number;
+  /**
+   * Modo pesaje: peso bruto medido en balanza, en GRAMOS. El peso neto lo
+   * calcula el backend en un único lugar; enviar aquí un peso ya neto hace que
+   * la tara se descuente dos veces.
+   *
+   * Modo declaración directa: se omite el peso bruto y se indican `cantidad` y
+   * `unidad`. Es el único modo con el que se puede declarar volumen.
+   *
+   * Hay que usar uno u otro, no ambos.
+   */
+  pesoBrutoG?: number;
   taraG?: number;
+  cantidad?: number;
+  unidad?: Unidad;
   ph?: number;
   fotoUrl?: string;
   esPunzocortante?: boolean;
@@ -127,7 +144,9 @@ export interface Resultado {
   pictogramas: PictogramaGHS[];
   escalar: boolean;
   fecha: string;
-  cantidadKg: number;
+  cantidad: number;
+  unidad: Unidad;
+  modoMedicion: ModoMedicion;
   laboratorio: string;
   dependencia: string;
   responsable: string;

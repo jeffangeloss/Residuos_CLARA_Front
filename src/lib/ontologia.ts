@@ -1,3 +1,18 @@
+/**
+ * Contenido de referencia de las 15 categorías ULima.
+ *
+ * NO es fuente de verdad para clasificar ni para evaluar compatibilidad: de eso
+ * responde el backend, que resuelve contra `core/classifier.py` y la tabla
+ * `reglas_incompatibilidad`. Este archivo solo aporta texto de apoyo para la
+ * interfaz.
+ *
+ * Al 2026-08-13 sus identificadores, grupos de compatibilidad y códigos Basilea
+ * coinciden con la ontología del backend. Los campos `nota` y `formaNombre` no
+ * tienen equivalente en el backend todavía; ese es el motivo por el que el
+ * archivo se conserva. Lo correcto es llevarlos al backend y exponer un
+ * catálogo por API, de modo que esta copia pueda desaparecer y deje de existir
+ * el riesgo de que ambas versiones se separen sin que nadie lo note.
+ */
 import type { Categoria, CategoriaId } from "./tipos";
 
 export const CATEGORIAS: Record<CategoriaId, Categoria> = {

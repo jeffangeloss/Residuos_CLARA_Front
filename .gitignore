@@ -6,3 +6,11 @@ build/
 *.pem
 .env*.local
 .env
+!.env.example
+*.tsbuildinfo
+.turbo/
+coverage/
+
+# Figma/Vite reference project; it is not part of the Next.js application.
+Mobile-First Chemical Waste Platform/
+Mobile-First Chemical Waste Platform.zip

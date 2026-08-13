@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { 
   ShieldAlert, 
   FlaskConical, 
@@ -23,13 +23,35 @@ import {
   Calendar,
   User,
   Building2,
-  FileText
+  FileText,
+  Loader
 } from "lucide-react";
 
-import { CATEGORIAS } from "@/lib/ontologia";
-import { PARES_PROHIBIDOS } from "@/lib/matriz";
+// La matriz de incompatibilidad y la clasificación viven en el backend, que las
+// resuelve contra la tabla `reglas_incompatibilidad`. Esta pantalla no debe
+// tener su propia copia: la RF-05 exige una única fuente de verdad.
 import { DEPENDENCIAS, LABORATORIOS_POR_DEPENDENCIA } from "@/lib/catalogos";
-import type { EntradaResiduo, Resultado, CategoriaId } from "@/lib/tipos";
+import { clasificarResiduos, verificarCompatibilidad, exportarDeclaracion, exportarTraslado, obtenerEtiquetaPDF, descargarEtiqueta, obtenerDeclaraciones, escalarAlCSBQR, ApiError } from "@/lib/api";
+import type { DeclaracionResumen, EstadoResiduo } from "@/lib/api";
+import type { EntradaResiduo, Resultado, CategoriaId, Veredicto } from "@/lib/tipos";
+
+// Ciclo de vida del residuo. Los valores los define el backend; aquí solo se
+// les da nombre legible y color.
+const ESTADO_ETIQUETA: Record<EstadoResiduo, string> = {
+  GENERADO: "Generado",
+  EN_TRASLADO: "En traslado",
+  ALMACENADO: "En acopio",
+  DISPUESTO: "Dispuesto",
+  EN_EVALUACION: "En evaluación",
+};
+
+const ESTADO_ESTILO: Record<EstadoResiduo, string> = {
+  GENERADO: "bg-[#EAF2FB] text-[#1F3B5B]",
+  EN_TRASLADO: "bg-[#FDF0E6] text-[#EE7623]",
+  ALMACENADO: "bg-[#E8F6EF] text-[#1E8449]",
+  DISPUESTO: "bg-[#EFF1F4] text-[#6B7688]",
+  EN_EVALUACION: "bg-[#FCF3CF] text-[#D68910]",
+};
 
 export default function Home() {
   // Navigation State: 1..7 (Corresponde a las 7 pantallas de Figma)
@@ -61,7 +83,7 @@ export default function Home() {
   const [desconocido, setDesconocido] = useState<boolean>(false);
 
   // Paso 3: Cantidad y Envase
-  const [estadoFisico, setEstadoFisico] = useState<"Líquido" | "Sólido" | "Gel / Lodo">("Líquido");
+  const [estadoFisico, setEstadoFisico] = useState<"Líquido" | "Sólido">("Líquido");
   const [pesoBrutoG, setPesoBrutoG] = useState<number>(2600); // 2.6 kg bruto
   const [taraG, setTaraG] = useState<number>(200); // 200 g tara
   const [ph, setPh] = useState<string>("3.5");
@@ -70,13 +92,57 @@ export default function Home() {
   // Estado del Resultado (Pantalla 3)
   const [esNoIdentificado, setEsNoIdentificado] = useState<boolean>(false);
   const [copiadoIdx, setCopiadoIdx] = useState<number | null>(null);
+  const [apiResultado, setApiResultado] = useState<Resultado | null>(null);
+  const [apiLoading, setApiLoading] = useState<boolean>(false);
+  const [apiError, setApiError] = useState<string | null>(null);
 
   // Estado del Punto de Acopio (Pantalla 5)
-  const [selectedAcopioResiduos, setSelectedAcopioResiduos] = useState<string[]>(["RES-01", "RES-02"]);
+  const [selectedAcopioResiduos, setSelectedAcopioResiduos] = useState<string[]>([]);
+  const [declaraciones, setDeclaraciones] = useState<DeclaracionResumen[]>([]);
+  const [compatibilidadLoading, setCompatibilidadLoading] = useState<boolean>(false);
+  const [compatibilidadError, setCompatibilidadError] = useState<string | null>(null);
+  const [compatibilidadResultado, setCompatibilidadResultado] = useState<{
+    veredicto: Veredicto;
+    conflictos?: Array<{ a: string; b: string; veredicto: string; razon: string }>;
+    razon?: string;
+  } | null>(null);
+
+  // Estado de Exportar (Pantalla 6)
+  const [exportLoading, setExportLoading] = useState<boolean>(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportTrasladoLoading, setExportTrasladoLoading] = useState<boolean>(false);
+  const [exportTrasladoError, setExportTrasladoError] = useState<string | null>(null);
+
+  // Estado de Etiqueta PDF (Pantalla 4)
+  const [labelLoading, setLabelLoading] = useState<boolean>(false);
+  const [labelError, setLabelError] = useState<string | null>(null);
 
   // Cálculo del peso neto
   const pesoNetoG = Math.max(0, pesoBrutoG - taraG);
   const pesoNetoKg = (pesoNetoG / 1000).toFixed(2);
+
+  useEffect(() => {
+    if (![1, 5, 6, 7].includes(activeScreen)) return;
+
+    obtenerDeclaraciones()
+      .then((records) => setDeclaraciones(records))
+      .catch(() => {
+        // La pantalla conserva su estado local si el backend aún no está disponible.
+      });
+  }, [activeScreen, apiResultado?.idResiduo]);
+
+  const periodPrefix = new Date().toISOString().slice(0, 7);
+  const declaracionesDelMes = declaraciones.filter((declaracion) => declaracion.fecha?.startsWith(periodPrefix));
+  // Solo se totaliza lo declarado en kilogramos: sumar masa con volumen no
+  // produce ninguna magnitud. El volumen se totaliza aparte.
+  const pesoTotalKg = declaraciones
+    .filter((d) => d.unidad === "Kg")
+    .reduce((total, d) => total + (d.cantidad || 0), 0);
+  const volumenTotalL = declaraciones
+    .filter((d) => d.unidad === "L")
+    .reduce((total, d) => total + (d.cantidad || 0), 0);
+  const escaladas = declaraciones.filter((declaracion) => declaracion.escalar_csbqr).length;
+  const noIdentificadas = declaraciones.filter((declaracion) => declaracion.confianza === "Bajo").length;
 
   // Agregar insumo en ficha
   const handleAddInsumo = () => {
@@ -90,14 +156,220 @@ export default function Home() {
     setInsumosList(insumosList.filter((_, i) => i !== index));
   };
 
-  // Simulación de clasificación al pulsar "Clasificar"
-  const handleClasificar = () => {
-    if (desconocido) {
-      setEsNoIdentificado(true);
-    } else {
-      setEsNoIdentificado(false);
+  // Llamada a la API para clasificar residuo
+  const handleClasificar = async () => {
+    // Reset errors
+    setApiError(null);
+    setApiLoading(true);
+
+    try {
+      // Build the EntradaResiduo object from form state
+      const entrada: EntradaResiduo = {
+        dependencia,
+        laboratorio,
+        actividad,
+        origen: origen as "Académico" | "Proyecto",
+        responsable,
+        elaboradoPor: undefined,
+        fecha,
+        descripcion: descripcionText,
+        insumos: insumosList,
+        estadoFisico: estadoFisico as "Líquido" | "Sólido",
+        pesoBrutoG,
+        taraG,
+        ph: ph ? parseFloat(ph) : undefined,
+        fotoUrl: fotoAdjunta ? "placeholder-url" : undefined,
+        esPunzocortante,
+        esBiologico,
+        esAerosol: false,
+        esEnvaseVacio: esEnvaseVacio,
+        desconocido,
+      };
+
+      // Call the API
+      const resultado = await clasificarResiduos(entrada);
+
+      // Store result and navigate
+      setApiResultado(resultado);
+      setEsNoIdentificado(resultado.confianza === "Bajo"); // Auto-detect low confidence
+      setApiLoading(false);
+      setActiveScreen(3);
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? `${error.message}${error.data?.error ? ": " + error.data.error : ""}`
+          : String(error);
+      setApiError(message);
+      setApiLoading(false);
     }
-    setActiveScreen(3); // Pasa a la pantalla 3 (Resultado)
+  };
+
+  // Handler para verificar compatibilidad en punto de acopio
+  const handleVerificarCompatibilidad = async () => {
+    setCompatibilidadError(null);
+    setCompatibilidadLoading(true);
+    setCompatibilidadResultado(null);
+
+    try {
+      const gruposAVerificar = selectedAcopioResiduos
+        .map((id) => declaraciones.find((declaracion) => declaracion.id_residuo === id)?.grupo_compatibilidad)
+        .filter((grupo): grupo is string => Boolean(grupo));
+
+      if (gruposAVerificar.length === 0) {
+        setCompatibilidadError("Selecciona al menos un residuo para verificar");
+        setCompatibilidadLoading(false);
+        return;
+      }
+
+      // Call the compatibility API
+      const resultado = await verificarCompatibilidad(gruposAVerificar);
+      setCompatibilidadResultado(resultado);
+      setCompatibilidadLoading(false);
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? `${error.message}${error.data?.error ? ": " + error.data.error : ""}`
+          : String(error);
+      setCompatibilidadError(message);
+      setCompatibilidadLoading(false);
+    }
+  };
+
+  // Handler para exportar declaración como Excel
+  const handleExportarDeclaracion = async () => {
+    setExportError(null);
+    setExportLoading(true);
+
+    try {
+      // For demo, use current date (month/year)
+      const today = new Date();
+      const month = today.getMonth() + 1; // getMonth() is 0-indexed
+      const year = today.getFullYear();
+
+      // Call the export API - returns a Blob
+      const blob = await exportarDeclaracion(month, year);
+
+      // Create a download link and trigger download
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Declaracion_${month.toString().padStart(2, "0")}_${year}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      setExportLoading(false);
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? `${error.message}${error.data?.error ? ": " + error.data.error : ""}`
+          : String(error);
+      setExportError(message);
+      setExportLoading(false);
+    }
+  };
+
+  // Handler para exportar traslado como Excel
+  const handleExportarTraslado = async (transportista: string = "Transportista") => {
+    setExportTrasladoError(null);
+    setExportTrasladoLoading(true);
+
+    try {
+      const residuoIds = selectedAcopioResiduos.length
+        ? selectedAcopioResiduos
+        : apiResultado?.idResiduo
+          ? [apiResultado.idResiduo]
+          : [];
+
+      if (!residuoIds.length) {
+        throw new ApiError(400, "Selecciona o registra al menos un residuo antes de generar el traslado");
+      }
+
+      // Call the export API - returns a Blob
+      const blob = await exportarTraslado(residuoIds, transportista);
+
+      // Create a download link and trigger download
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Traslado_${new Date().getTime()}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+
+      setExportTrasladoLoading(false);
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? `${error.message}${error.data?.error ? ": " + error.data.error : ""}`
+          : String(error);
+      setExportTrasladoError(message);
+      setExportTrasladoLoading(false);
+    }
+  };
+
+  // Handler para imprimir etiqueta PDF
+  const handleImprimirEtiqueta = async () => {
+    setLabelError(null);
+    setLabelLoading(true);
+
+    try {
+      if (!apiResultado?.idResiduo) {
+        setLabelError("No hay residuo clasificado. Clasifica un residuo primero.");
+        setLabelLoading(false);
+        return;
+      }
+
+      // Get the PDF blob
+      const blob = await obtenerEtiquetaPDF(apiResultado.idResiduo);
+
+      // Create a temporary URL and open in new tab for printing
+      const url = window.URL.createObjectURL(blob);
+      const printWindow = window.open(url);
+      
+      if (printWindow) {
+        printWindow.addEventListener('load', () => {
+          printWindow.print();
+        });
+      }
+
+      setLabelLoading(false);
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? `${error.message}${error.data?.error ? ": " + error.data.error : ""}`
+          : String(error);
+      setLabelError(message);
+      setLabelLoading(false);
+    }
+  };
+
+  // Handler para descargar etiqueta PDF
+  const handleDescargarEtiqueta = async () => {
+    setLabelError(null);
+    setLabelLoading(true);
+
+    try {
+      if (!apiResultado?.idResiduo) {
+        setLabelError("No hay residuo clasificado. Clasifica un residuo primero.");
+        setLabelLoading(false);
+        return;
+      }
+
+      // Download the PDF using the helper function
+      await descargarEtiqueta(apiResultado.idResiduo, `etiqueta-${apiResultado.idResiduo}.pdf`);
+
+      setLabelLoading(false);
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? `${error.message}${error.data?.error ? ": " + error.data.error : ""}`
+          : String(error);
+      setLabelError(message);
+      setLabelLoading(false);
+    }
   };
 
   return (
@@ -213,13 +485,13 @@ export default function Home() {
               <span className="text-xs text-[#6B7688] font-medium block uppercase tracking-wider">
                 Residuos este mes
               </span>
-              <span className="text-3xl font-bold text-[#1F3B5B] mt-1 block">12</span>
+              <span className="text-3xl font-bold text-[#1F3B5B] mt-1 block">{declaracionesDelMes.length}</span>
             </div>
             <div className="bg-white p-4 rounded-xl border border-[#E2E6EC] shadow-sm">
               <span className="text-xs text-[#6B7688] font-medium block uppercase tracking-wider">
-                Pendientes de recojo
+                Pendientes de atención CSBQR
               </span>
-              <span className="text-3xl font-bold text-[#D68910] mt-1 block">3</span>
+              <span className="text-3xl font-bold text-[#D68910] mt-1 block">{escaladas}</span>
             </div>
           </div>
 
@@ -228,45 +500,36 @@ export default function Home() {
             <h2 className="text-lg font-bold text-[#1F3B5B] mb-3">Declaraciones recientes</h2>
             
             <div className="space-y-3">
-              {/* Ejemplo Real 1 */}
-              <div 
-                onClick={() => setActiveScreen(3)}
-                className="bg-white p-4 rounded-xl border border-[#E2E6EC] shadow-sm hover:border-[#EE7623] transition cursor-pointer"
-              >
-                <div className="flex justify-between items-start">
-                  <span className="text-xs font-mono font-bold text-[#1F3B5B]">11082026-TOXI-001</span>
-                  <span className="text-xs text-[#6B7688]">11 ago</span>
+              {declaraciones.slice(0, 5).map((declaracion) => (
+                <div key={declaracion.id_residuo} className="bg-white p-4 rounded-xl border border-[#E2E6EC] shadow-sm">
+                  <div className="flex justify-between items-start">
+                    <span className="text-xs font-mono font-bold text-[#1F3B5B]">{declaracion.id_residuo}</span>
+                    <span className="text-xs text-[#6B7688]">{declaracion.fecha || "Sin fecha"}</span>
+                  </div>
+                  <h3 className="font-semibold text-sm text-[#1F3B5B] mt-1">
+                    {declaracion.nombre_normalizado || declaracion.descripcion || "Residuo sin descripción"}
+                  </h3>
+                  <div className="flex items-center justify-between mt-3">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FCF3CF] text-[#D68910]">
+                      ● {declaracion.categoria_nombre || "En evaluación"}
+                    </span>
+                    <span className="text-sm font-bold text-[#3F4A5A]">{(declaracion.cantidad ?? 0).toFixed(2)} {declaracion.unidad ?? "Kg"}</span>
+                  </div>
+                  {declaracion.estado && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${ESTADO_ESTILO[declaracion.estado]}`}>
+                        {ESTADO_ETIQUETA[declaracion.estado]}
+                      </span>
+                      {declaracion.escalar_csbqr && (
+                        <span className="text-[11px] font-semibold text-[#C0392B]">Escalado al CSBQR</span>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <h3 className="font-semibold text-sm text-[#1F3B5B] mt-1">
-                  Solución residual de sulfato de hierro(II) con trazas de cobre(II)
-                </h3>
-                <div className="flex items-center justify-between mt-3">
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FCF3CF] text-[#D68910]">
-                    ● Metales pesados
-                  </span>
-                  <span className="text-sm font-bold text-[#3F4A5A]">2,4 kg</span>
-                </div>
-              </div>
-
-              {/* Ejemplo Real 2 */}
-              <div 
-                onClick={() => setActiveScreen(3)}
-                className="bg-white p-4 rounded-xl border border-[#E2E6EC] shadow-sm hover:border-[#EE7623] transition cursor-pointer"
-              >
-                <div className="flex justify-between items-start">
-                  <span className="text-xs font-mono font-bold text-[#1F3B5B]">10082026-CORR-003</span>
-                  <span className="text-xs text-[#6B7688]">10 ago</span>
-                </div>
-                <h3 className="font-semibold text-sm text-[#1F3B5B] mt-1">
-                  Solución residual de ácido sulfúrico al 5 %
-                </h3>
-                <div className="flex items-center justify-between mt-3">
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#FADBD8] text-[#C0392B]">
-                    ● Ácidos corrosivos
-                  </span>
-                  <span className="text-sm font-bold text-[#3F4A5A]">1,8 kg</span>
-                </div>
-              </div>
+              ))}
+              {declaraciones.length === 0 && (
+                <p className="text-sm text-[#6B7688] bg-white p-4 rounded-xl border border-[#E2E6EC]">Aún no hay declaraciones registradas.</p>
+              )}
             </div>
           </div>
 
@@ -532,7 +795,7 @@ export default function Home() {
               <div>
                 <label className="block text-xs font-semibold text-[#3F4A5A] mb-1">Estado físico</label>
                 <div className="grid grid-cols-3 gap-2">
-                  {(["Líquido", "Sólido", "Gel / Lodo"] as const).map((ef) => (
+                  {(["Líquido", "Sólido"] as const).map((ef) => (
                     <button
                       key={ef}
                       type="button"
@@ -655,10 +918,20 @@ export default function Home() {
 
               <button
                 onClick={handleClasificar}
-                className="w-full bg-[#EE7623] hover:bg-[#d96516] text-white py-4 rounded-xl font-bold text-base shadow-md mt-4 flex items-center justify-center space-x-2 min-h-[48px]"
+                disabled={apiLoading}
+                className="w-full bg-[#EE7623] hover:bg-[#d96516] disabled:bg-gray-400 disabled:cursor-not-allowed text-white py-4 rounded-xl font-bold text-base shadow-md mt-4 flex items-center justify-center space-x-2 min-h-[48px] transition"
               >
-                <Sparkles className="w-5 h-5" />
-                <span>Clasificar Residuo</span>
+                {apiLoading ? (
+                  <>
+                    <Loader className="w-5 h-5 animate-spin" />
+                    <span>Clasificando...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-5 h-5" />
+                    <span>Clasificar Residuo</span>
+                  </>
+                )}
               </button>
             </div>
           )}
@@ -670,134 +943,186 @@ export default function Home() {
       ═══════════════════════════════════════════════════════════════ */}
       {activeScreen === 3 && (
         <main className="max-w-md mx-auto sm:max-w-2xl px-4 py-6 space-y-5">
-          {/* Switch de Variante de Riesgo (Demo) */}
-          <div className="bg-white p-3 rounded-lg border border-[#E2E6EC] flex items-center justify-between text-xs">
-            <span className="font-semibold text-[#6B7688]">Probar variante:</span>
-            <button
-              onClick={() => setEsNoIdentificado(!esNoIdentificado)}
-              className={`px-3 py-1 rounded font-bold transition ${
-                esNoIdentificado ? "bg-[#D68910] text-white" : "bg-gray-100 text-[#3F4A5A]"
-              }`}
-            >
-              {esNoIdentificado ? "Variante: No Identificado" : "Variante: Clasificado Normal"}
-            </button>
-          </div>
+          {/* LOADING STATE */}
+          {apiLoading && (
+            <div className="bg-white p-8 rounded-xl border border-[#E2E6EC] shadow-sm text-center">
+              <Loader className="w-8 h-8 animate-spin text-[#EE7623] mx-auto mb-3" />
+              <p className="text-sm font-semibold text-[#3F4A5A]">Analizando residuo...</p>
+              <p className="text-xs text-[#6B7688] mt-1">Por favor espera mientras el sistema classifica</p>
+            </div>
+          )}
 
-          {/* VARIANTE DE RIESGO: NO IDENTIFICADO */}
-          {esNoIdentificado ? (
-            <div className="space-y-4">
-              <div className="bg-[#FCF3CF] border-l-4 border-[#D68910] p-4 rounded-r-xl">
-                <div className="flex items-center space-x-2 text-[#D68910] font-bold text-sm">
-                  <AlertTriangle className="w-5 h-5" />
-                  <span>Aísla este envase y no lo muevas. Requiere confirmación del CSBQR</span>
-                </div>
-                <button
-                  onClick={() => alert("Notificación enviada al Comité CSBQR.")}
-                  className="mt-3 bg-[#D68910] text-white px-4 py-2 rounded-lg text-xs font-bold"
-                >
-                  Avisar al CSBQR
-                </button>
-              </div>
-
-              <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] shadow-sm">
-                <h2 className="text-xl font-bold text-[#1F3B5B]">Residuo Químico No Identificado en Evaluación</h2>
-                <div className="mt-2 flex items-center space-x-2">
-                  <span className="text-xs font-bold text-red-600">Nivel de Confianza: BAJO</span>
-                  <div className="flex space-x-1">
-                    <span className="w-3 h-2 bg-red-600 rounded-sm"></span>
-                    <span className="w-3 h-2 bg-gray-200 rounded-sm"></span>
-                    <span className="w-3 h-2 bg-gray-200 rounded-sm"></span>
-                  </div>
+          {/* ERROR STATE */}
+          {apiError && !apiLoading && (
+            <div className="bg-[#FADBD8] border-l-4 border-[#C0392B] p-4 rounded-r-xl">
+              <div className="flex items-start space-x-2">
+                <AlertTriangle className="w-5 h-5 text-[#C0392B] flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-[#C0392B] text-sm">Error en la clasificación</p>
+                  <p className="text-xs text-[#C0392B] mt-1">{apiError}</p>
+                  <button
+                    onClick={() => {
+                      setApiError(null);
+                      setActiveScreen(2);
+                    }}
+                    className="mt-2 text-xs font-bold text-[#C0392B] underline"
+                  >
+                    Volver al formulario
+                  </button>
                 </div>
               </div>
             </div>
-          ) : (
-            /* VARIANTE NORMAL: CLASIFICADO CON ÉXITO */
+          )}
+
+          {/* RESULT STATE - Show when not loading and no error */}
+          {!apiLoading && !apiError && apiResultado && (
             <>
-              {/* Encabezado Nombre Normalizado + Medidor de Confianza */}
-              <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] shadow-sm">
-                <h2 className="text-lg font-bold text-[#1F3B5B]">
-                  Solución residual de sulfato de hierro(II) con trazas de cobre(II), ~0,1 mol/L
-                </h2>
-                <div className="mt-3 flex items-center justify-between border-t pt-3">
-                  <span className="text-xs font-bold text-[#1E8449]">Medidor de Confianza: ALTO</span>
-                  <div className="flex space-x-1">
-                    <span className="w-4 h-2 bg-[#1E8449] rounded-sm"></span>
-                    <span className="w-4 h-2 bg-[#1E8449] rounded-sm"></span>
-                    <span className="w-4 h-2 bg-[#1E8449] rounded-sm"></span>
+              {/* VARIANTE DE RIESGO: NO IDENTIFICADO */}
+              {esNoIdentificado ? (
+                <div className="space-y-4">
+                  <div className="bg-[#FCF3CF] border-l-4 border-[#D68910] p-4 rounded-r-xl">
+                    <div className="flex items-center space-x-2 text-[#D68910] font-bold text-sm">
+                      <AlertTriangle className="w-5 h-5" />
+                      <span>Aísla este envase y no lo muevas. Requiere confirmación del CSBQR</span>
+                    </div>
+                    <button
+                      onClick={async () => {
+                        if (!apiResultado?.idResiduo) return;
+                        try {
+                          await escalarAlCSBQR(apiResultado.idResiduo);
+                          setApiResultado({ ...apiResultado, escalar: true });
+                        } catch (error) {
+                          setApiError(error instanceof ApiError ? error.message : String(error));
+                        }
+                      }}
+                      className="mt-3 bg-[#D68910] text-white px-4 py-2 rounded-lg text-xs font-bold"
+                    >
+                      Avisar al CSBQR
+                    </button>
+                  </div>
+
+                  <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] shadow-sm">
+                    <h2 className="text-xl font-bold text-[#1F3B5B]">Residuo Químico No Identificado en Evaluación</h2>
+                    <div className="mt-2 flex items-center space-x-2">
+                      <span className="text-xs font-bold text-red-600">Nivel de Confianza: BAJO</span>
+                      <div className="flex space-x-1">
+                        <span className="w-3 h-2 bg-red-600 rounded-sm"></span>
+                        <span className="w-3 h-2 bg-gray-200 rounded-sm"></span>
+                        <span className="w-3 h-2 bg-gray-200 rounded-sm"></span>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                /* VARIANTE NORMAL: CLASIFICADO CON ÉXITO */
+                <>
+                  {/* Encabezado Nombre Normalizado + Medidor de Confianza */}
+                  <div className="bg-white p-6 rounded-xl border border-[#E2E6EC] shadow-sm">
+                    <h2 className="text-lg font-bold text-[#1F3B5B]">
+                      {apiResultado.nombre}
+                    </h2>
+                    <div className="mt-3 flex items-center justify-between border-t pt-3">
+                      <span className="text-xs font-bold text-[#1E8449]">Medidor de Confianza: {apiResultado.confianza}</span>
+                      <div className="flex space-x-1">
+                        {apiResultado.confianza === "Alto" && (
+                          <>
+                            <span className="w-4 h-2 bg-[#1E8449] rounded-sm"></span>
+                            <span className="w-4 h-2 bg-[#1E8449] rounded-sm"></span>
+                            <span className="w-4 h-2 bg-[#1E8449] rounded-sm"></span>
+                          </>
+                        )}
+                        {apiResultado.confianza === "Medio" && (
+                          <>
+                            <span className="w-4 h-2 bg-[#D68910] rounded-sm"></span>
+                            <span className="w-4 h-2 bg-[#D68910] rounded-sm"></span>
+                            <span className="w-4 h-2 bg-gray-200 rounded-sm"></span>
+                          </>
+                        )}
+                        {apiResultado.confianza === "Bajo" && (
+                          <>
+                            <span className="w-4 h-2 bg-red-600 rounded-sm"></span>
+                            <span className="w-4 h-2 bg-gray-200 rounded-sm"></span>
+                            <span className="w-4 h-2 bg-gray-200 rounded-sm"></span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
 
-              {/* Bloque 1: Sobre este residuo (Párrafo corrido en fondo naranja claro) */}
-              <div className="bg-[#FDF0E6] p-5 rounded-xl border border-[#EE7623]/20">
-                <h3 className="text-xs font-bold text-[#EE7623] uppercase tracking-wider mb-2">Sobre este residuo</h3>
-                <p className="text-xs text-[#3F4A5A] leading-relaxed">
-                  Es una solución de sulfato de hierro con trazas de cobre, del decantado de una recuperación de cobre metálico. Se considera peligrosa porque el cobre disuelto es tóxico para los organismos acuáticos, así que no debe llegar al desagüe. Hacia adelante, recuperar más cobre reduciría lo que termina como residuo.
-                </p>
-              </div>
+                  {/* Bloque 1: Sobre este residuo (Párrafo corrido en fondo naranja claro) */}
+                  <div className="bg-[#FDF0E6] p-5 rounded-xl border border-[#EE7623]/20">
+                    <h3 className="text-xs font-bold text-[#EE7623] uppercase tracking-wider mb-2">Sobre este residuo</h3>
+                    <p className="text-xs text-[#3F4A5A] leading-relaxed">
+                      {apiResultado.narrativa}
+                    </p>
+                  </div>
 
-              {/* Bloque 2: Incompatibilidad Destacada en Rojo */}
-              <div className="bg-[#FADBD8] border-l-4 border-[#C0392B] p-5 rounded-r-xl">
-                <h3 className="text-xs font-bold text-[#C0392B] uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <ShieldAlert className="w-4 h-4" />
-                  No mezclar con
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  <span className="bg-[#C0392B] text-white px-2.5 py-1 rounded-full text-xs font-bold">ácidos concentrados</span>
-                  <span className="bg-[#C0392B] text-white px-2.5 py-1 rounded-full text-xs font-bold">sulfuros</span>
-                  <span className="bg-[#C0392B] text-white px-2.5 py-1 rounded-full text-xs font-bold">cianuros</span>
-                  <span className="bg-[#C0392B] text-white px-2.5 py-1 rounded-full text-xs font-bold">otros metales</span>
-                </div>
-              </div>
+                  {/* Bloque 2: Incompatibilidad Destacada en Rojo */}
+                  <div className="bg-[#FADBD8] border-l-4 border-[#C0392B] p-5 rounded-r-xl">
+                    <h3 className="text-xs font-bold text-[#C0392B] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4" />
+                      No mezclar con
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {apiResultado.noMezclarCon.map((item, idx) => (
+                        <span key={idx} className="bg-[#C0392B] text-white px-2.5 py-1 rounded-full text-xs font-bold">
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
 
-              {/* Bloque 3: Para la Declaración */}
-              <div className="bg-white p-5 rounded-xl border border-[#E2E6EC] shadow-sm">
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-sm font-bold text-[#1F3B5B]">Para la declaración</h3>
-                  <button 
-                    onClick={() => alert("Datos de declaración copiados al portapapeles.")}
-                    className="text-xs text-[#EE7623] font-bold flex items-center gap-1"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    Copiar todo
-                  </button>
-                </div>
+                  {/* Bloque 3: Para la Declaración */}
+                  <div className="bg-white p-5 rounded-xl border border-[#E2E6EC] shadow-sm">
+                    <div className="flex justify-between items-center mb-4">
+                      <h3 className="text-sm font-bold text-[#1F3B5B]">Para la declaración</h3>
+                      <button 
+                        onClick={() => {
+                          const text = `Categoría: ${apiResultado.categoria.nombre}\nClasificación: ${apiResultado.declaracion}\nClase Basilea: ${apiResultado.basilea}\nEstado físico: ${apiResultado.categoria.envase}\nUnidad: kg\nEnvase: ${apiResultado.envase}`;
+                          navigator.clipboard.writeText(text);
+                          alert("Datos de declaración copiados al portapapeles.");
+                        }}
+                        className="text-xs text-[#EE7623] font-bold flex items-center gap-1"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        Copiar todo
+                      </button>
+                    </div>
 
-                <div className="space-y-2 text-xs divide-y divide-[#E2E6EC]">
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[#6B7688]">Categoría interna</span>
-                    <span className="font-bold text-[#1F3B5B]">Residuos con metales pesados</span>
+                    <div className="space-y-2 text-xs divide-y divide-[#E2E6EC]">
+                      <div className="flex justify-between py-1.5">
+                        <span className="text-[#6B7688]">Categoría interna</span>
+                        <span className="font-bold text-[#1F3B5B]">{apiResultado.categoria.nombre}</span>
+                      </div>
+                      <div className="flex justify-between py-1.5">
+                        <span className="text-[#6B7688]">Clasificación declaración</span>
+                        <span className="font-bold text-[#1F3B5B]">{apiResultado.declaracion}</span>
+                      </div>
+                      <div className="flex justify-between py-1.5">
+                        <span className="text-[#6B7688]">Clase Basilea</span>
+                        <span className="font-bold text-[#1F3B5B]">{apiResultado.basilea}</span>
+                      </div>
+                      <div className="flex justify-between py-1.5">
+                        <span className="text-[#6B7688]">Estado físico</span>
+                        <span className="font-bold text-[#1F3B5B]">{estadoFisico}</span>
+                      </div>
+                      <div className="flex justify-between py-1.5">
+                        <span className="text-[#6B7688]">Unidad</span>
+                        <span className="font-bold text-[#1F3B5B]">kg</span>
+                      </div>
+                      <div className="flex justify-between py-1.5">
+                        <span className="text-[#6B7688]">Envase</span>
+                        <span className="font-bold text-[#1F3B5B]">{apiResultado.envase}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[#6B7688]">Clasificación declaración</span>
-                    <span className="font-bold text-[#1F3B5B]">Sustancias tóxicas e infecciosas</span>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[#6B7688]">Clase Basilea</span>
-                    <span className="font-bold text-[#1F3B5B]">H11 / H12</span>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[#6B7688]">Estado físico</span>
-                    <span className="font-bold text-[#1F3B5B]">Líquido</span>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[#6B7688]">Unidad</span>
-                    <span className="font-bold text-[#1F3B5B]">kg</span>
-                  </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-[#6B7688]">Envase</span>
-                    <span className="font-bold text-[#1F3B5B]">frasco hermético con contención secundaria</span>
-                  </div>
-                </div>
-              </div>
 
-              {/* Botones al Fondo */}
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <button
-                  onClick={() => setActiveScreen(4)}
-                  className="bg-[#EE7623] text-white py-3.5 px-4 rounded-xl font-bold text-sm shadow-md min-h-[48px]"
-                >
+                  {/* Botones al Fondo */}
+                  <div className="grid grid-cols-2 gap-3 pt-2">
+                    <button
+                      onClick={() => setActiveScreen(4)}
+                      className="bg-[#EE7623] text-white py-3.5 px-4 rounded-xl font-bold text-sm shadow-md min-h-[48px]"
+                    >
                   Ver etiqueta (10×15cm)
                 </button>
                 <button
@@ -809,8 +1134,11 @@ export default function Home() {
               </div>
             </>
           )}
-        </main>
+        </>
       )}
+    </main>
+  )}
+
 
       {/* ═══════════════════════════════════════════════════════════════
           PANTALLA 4 — ETIQUETA IMPRIMIBLE (10×15 CM VERTICAL)
@@ -878,20 +1206,48 @@ export default function Home() {
           {/* Botones Fuera de Etiqueta */}
           <div className="flex justify-center space-x-3 pt-4">
             <button
-              onClick={() => window.print()}
-              className="bg-[#EE7623] text-white px-6 py-3 rounded-lg font-bold text-sm shadow-md flex items-center space-x-2 min-h-[48px]"
+              onClick={handleImprimirEtiqueta}
+              disabled={labelLoading || !apiResultado}
+              className="bg-[#EE7623] hover:bg-[#d96516] disabled:bg-gray-400 disabled:cursor-not-allowed text-white px-6 py-3 rounded-lg font-bold text-sm shadow-md flex items-center space-x-2 transition"
             >
-              <Printer className="w-4 h-4" />
-              <span>Imprimir Etiqueta</span>
+              {labelLoading ? (
+                <>
+                  <Loader className="w-4 h-4 animate-spin" />
+                  <span>Preparando...</span>
+                </>
+              ) : (
+                <>
+                  <Printer className="w-4 h-4" />
+                  <span>Imprimir Etiqueta</span>
+                </>
+              )}
             </button>
             <button
-              onClick={() => alert("Descargando archivo PDF de etiqueta 10x15 cm...")}
-              className="bg-[#1F3B5B] text-white px-6 py-3 rounded-lg font-bold text-sm shadow-md flex items-center space-x-2 min-h-[48px]"
+              onClick={handleDescargarEtiqueta}
+              disabled={labelLoading || !apiResultado}
+              className="bg-[#1F3B5B] hover:bg-[#152a43] disabled:bg-gray-400 disabled:cursor-not-allowed text-white px-6 py-3 rounded-lg font-bold text-sm shadow-md flex items-center space-x-2 transition"
             >
-              <Download className="w-4 h-4" />
-              <span>Descargar PDF</span>
+              {labelLoading ? (
+                <>
+                  <Loader className="w-4 h-4 animate-spin" />
+                  <span>Descargando...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4" />
+                  <span>Descargar PDF</span>
+                </>
+              )}
             </button>
           </div>
+
+          {/* Error Message */}
+          {labelError && !labelLoading && (
+            <div className="bg-[#FADBD8] border-l-4 border-[#C0392B] p-4 rounded-r-xl">
+              <p className="text-xs font-bold text-[#C0392B]">Error en la etiqueta</p>
+              <p className="text-xs text-[#C0392B] mt-1">{labelError}</p>
+            </div>
+          )}
         </main>
       )}
 
@@ -908,43 +1264,107 @@ export default function Home() {
             </span>
 
             <div className="space-y-3">
-              <label className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg border border-gray-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={selectedAcopioResiduos.includes("RES-01")}
-                  onChange={() => setSelectedAcopioResiduos(["RES-01", "RES-02"])}
-                  className="w-5 h-5 accent-[#EE7623]"
-                />
-                <div className="text-xs">
-                  <strong className="text-[#1F3B5B] block">RES-01: Ácido Sulfúrico 5%</strong>
-                  <span className="text-[#C0392B] font-semibold">Grupo: ÁCIDO</span>
-                </div>
-              </label>
-
-              <label className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg border border-gray-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={selectedAcopioResiduos.includes("RES-02")}
-                  onChange={() => setSelectedAcopioResiduos(["RES-01"])}
-                  className="w-5 h-5 accent-[#EE7623]"
-                />
-                <div className="text-xs">
-                  <strong className="text-[#1F3B5B] block">RES-02: Solución de Cobre con Metales</strong>
-                  <span className="text-[#D68910] font-semibold">Grupo: TÓXICO-METAL</span>
-                </div>
-              </label>
+              {declaraciones.length === 0 ? (
+                <p className="text-xs text-[#6B7688] bg-gray-50 rounded-lg p-3">
+                  No hay declaraciones persistidas disponibles. Registra un residuo para poder verificarlo.
+                </p>
+              ) : (
+                declaraciones.map((declaracion) => (
+                  <label key={declaracion.id_residuo} className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg border border-gray-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={selectedAcopioResiduos.includes(declaracion.id_residuo)}
+                      onChange={() => {
+                        setSelectedAcopioResiduos((selected) => selected.includes(declaracion.id_residuo)
+                          ? selected.filter((id) => id !== declaracion.id_residuo)
+                          : [...selected, declaracion.id_residuo]);
+                        setCompatibilidadResultado(null);
+                      }}
+                      className="w-5 h-5 accent-[#EE7623]"
+                    />
+                    <div className="text-xs">
+                      <strong className="text-[#1F3B5B] block">{declaracion.id_residuo}: {declaracion.nombre_normalizado || declaracion.descripcion || declaracion.categoria_nombre}</strong>
+                      <span className="text-[#D68910] font-semibold">Grupo: {declaracion.grupo_compatibilidad || "AISLAR"}</span>
+                    </div>
+                  </label>
+                ))
+              )}
             </div>
 
-            {/* Panel de Veredicto */}
-            <div className="mt-6 p-4 rounded-xl border border-[#C0392B] bg-[#FADBD8]">
-              <div className="flex items-center space-x-2 text-[#C0392B] font-bold text-sm">
-                <ShieldAlert className="w-5 h-5" />
-                <span>Veredicto: NUNCA juntos</span>
+            {/* Botón para verificar */}
+            <button
+              onClick={handleVerificarCompatibilidad}
+              disabled={compatibilidadLoading || selectedAcopioResiduos.length === 0}
+              className="w-full bg-[#EE7623] hover:bg-[#d96516] disabled:bg-gray-400 disabled:cursor-not-allowed text-white py-3 rounded-lg font-bold text-sm shadow-md mt-4 flex items-center justify-center space-x-2 transition"
+            >
+              {compatibilidadLoading ? (
+                <>
+                  <Loader className="w-4 h-4 animate-spin" />
+                  <span>Verificando compatibilidad...</span>
+                </>
+              ) : (
+                <>
+                  <ShieldAlert className="w-4 h-4" />
+                  <span>Verificar Compatibilidad</span>
+                </>
+              )}
+            </button>
+
+            {/* Error State */}
+            {compatibilidadError && !compatibilidadLoading && (
+              <div className="mt-4 bg-[#FADBD8] border-l-4 border-[#C0392B] p-4 rounded-r-xl">
+                <p className="text-xs font-bold text-[#C0392B]">Error en la verificación</p>
+                <p className="text-xs text-[#C0392B] mt-1">{compatibilidadError}</p>
               </div>
-              <p className="text-xs text-[#3F4A5A] mt-2">
-                <strong>Razón del CSBQR:</strong> Los ácidos con metales pesados reaccionan movilizando el metal solubilizado y generando gases peligrosos. Deben mantenerse en contenciones secundarias separadas.
-              </p>
-            </div>
+            )}
+
+            {/* Loading State */}
+            {compatibilidadLoading && (
+              <div className="mt-4 bg-white p-4 rounded-lg border border-[#E2E6EC] text-center">
+                <Loader className="w-6 h-6 animate-spin text-[#EE7623] mx-auto mb-2" />
+                <p className="text-sm text-[#3F4A5A]">Analizando compatibilidad...</p>
+              </div>
+            )}
+
+            {/* Result State */}
+            {!compatibilidadLoading && compatibilidadResultado && (
+              <div className="mt-6 p-4 rounded-xl border-l-4 bg-[#FADBD8] border-[#C0392B]">
+                <div className="flex items-center space-x-2 text-[#C0392B] font-bold text-sm mb-2">
+                  <ShieldAlert className="w-5 h-5" />
+                  <span>Veredicto: {compatibilidadResultado.veredicto.toUpperCase()}</span>
+                </div>
+
+                {compatibilidadResultado.veredicto === "NUNCA" && (
+                  <>
+                    <p className="text-xs text-[#3F4A5A] mt-2 font-semibold">
+                      ⚠️ Estos residuos NO pueden almacenarse juntos
+                    </p>
+                    {compatibilidadResultado.conflictos && (
+                      <div className="mt-3 space-y-2">
+                        {compatibilidadResultado.conflictos.map((conf, idx) => (
+                          <div key={idx} className="text-xs bg-[#C0392B]/10 p-2 rounded">
+                            <strong className="text-[#C0392B]">{conf.a} + {conf.b}</strong>
+                            <p className="text-[#3F4A5A] mt-1">{conf.razon}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {compatibilidadResultado.veredicto === "SEGREGAR" && (
+                  <p className="text-xs text-[#3F4A5A] mt-2">
+                    <strong>Acción requerida:</strong> {compatibilidadResultado.razon}
+                  </p>
+                )}
+
+                {compatibilidadResultado.veredicto === "COMPATIBLE" && (
+                  <div className="text-xs text-[#1E8449] mt-2 bg-[#D4EDDA] p-2 rounded">
+                    ✅ Estos residuos pueden almacenarse en el mismo punto de acopio
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </main>
       )}
@@ -960,29 +1380,75 @@ export default function Home() {
               <p className="text-xs text-[#6B7688]">Residuos acumulados para envío oficial a SUNAT / MINAM</p>
             </div>
 
-            <div className="flex space-x-2">
+            <div className="flex space-x-2 flex-wrap">
               <button
-                onClick={() => alert("Generando Formato de Declaración Excel 2026/v3 con fotos insertadas...")}
-                className="bg-[#EE7623] text-white px-4 py-2.5 rounded-lg text-xs font-bold shadow flex items-center space-x-1.5 min-h-[48px]"
+                onClick={handleExportarDeclaracion}
+                disabled={exportLoading}
+                className="bg-[#EE7623] hover:bg-[#d96516] disabled:bg-gray-400 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-lg text-xs font-bold shadow flex items-center space-x-1.5 transition"
               >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>Generar Excel oficial</span>
+                {exportLoading ? (
+                  <>
+                    <Loader className="w-4 h-4 animate-spin" />
+                    <span>Generando...</span>
+                  </>
+                ) : (
+                  <>
+                    <FileSpreadsheet className="w-4 h-4" />
+                    <span>Generar Excel oficial</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                onClick={() => handleExportarTraslado("Transportista Ejemplo")}
+                disabled={exportTrasladoLoading}
+                className="bg-[#1F3B5B] hover:bg-[#152a43] disabled:bg-gray-400 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-lg text-xs font-bold shadow flex items-center space-x-1.5 transition"
+              >
+                {exportTrasladoLoading ? (
+                  <>
+                    <Loader className="w-4 h-4 animate-spin" />
+                    <span>Generando...</span>
+                  </>
+                ) : (
+                  <>
+                    <FileSpreadsheet className="w-4 h-4" />
+                    <span>Generar Traslado</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
 
+          {/* Error Messages */}
+          {exportError && (
+            <div className="bg-[#FADBD8] border-l-4 border-[#C0392B] p-4 rounded-r-xl">
+              <p className="text-xs font-bold text-[#C0392B]">Error en la exportación</p>
+              <p className="text-xs text-[#C0392B] mt-1">{exportError}</p>
+            </div>
+          )}
+
+          {exportTrasladoError && (
+            <div className="bg-[#FADBD8] border-l-4 border-[#C0392B] p-4 rounded-r-xl">
+              <p className="text-xs font-bold text-[#C0392B]">Error en la exportación de traslado</p>
+              <p className="text-xs text-[#C0392B] mt-1">{exportTrasladoError}</p>
+            </div>
+          )}
+
           <div className="grid grid-cols-3 gap-4">
             <div className="bg-white p-4 rounded-xl border border-[#E2E6EC]">
               <span className="text-xs text-[#6B7688]">Total Residuos</span>
-              <strong className="text-2xl font-bold text-[#1F3B5B] block mt-1">14</strong>
+              <strong className="text-2xl font-bold text-[#1F3B5B] block mt-1">{declaraciones.length}</strong>
             </div>
             <div className="bg-white p-4 rounded-xl border border-[#E2E6EC]">
               <span className="text-xs text-[#6B7688]">Total Acumulado (kg)</span>
-              <strong className="text-2xl font-bold text-[#EE7623] block mt-1">38,6 kg</strong>
+              <strong className="text-2xl font-bold text-[#EE7623] block mt-1">{pesoTotalKg.toFixed(2)} kg</strong>
+              {volumenTotalL > 0 && (
+                <span className="text-xs text-[#6B7688] block">+ {volumenTotalL.toFixed(2)} L declarados por volumen</span>
+              )}
             </div>
             <div className="bg-white p-4 rounded-xl border border-[#E2E6EC]">
               <span className="text-xs text-[#6B7688]">Envases</span>
-              <strong className="text-2xl font-bold text-[#1F3B5B] block mt-1">14</strong>
+              <strong className="text-2xl font-bold text-[#1F3B5B] block mt-1">{declaraciones.length}</strong>
             </div>
           </div>
         </main>
@@ -998,15 +1464,15 @@ export default function Home() {
           <div className="grid grid-cols-3 gap-4">
             <div className="bg-white p-4 rounded-xl border border-[#E2E6EC]">
               <span className="text-xs text-[#6B7688]">Escalamientos abiertos</span>
-              <strong className="text-2xl font-bold text-[#C0392B] block mt-1">2</strong>
+              <strong className="text-2xl font-bold text-[#C0392B] block mt-1">{escaladas}</strong>
             </div>
             <div className="bg-white p-4 rounded-xl border border-[#E2E6EC]">
               <span className="text-xs text-[#6B7688]">Residuos no identificados</span>
-              <strong className="text-2xl font-bold text-[#D68910] block mt-1">5</strong>
+              <strong className="text-2xl font-bold text-[#D68910] block mt-1">{noIdentificadas}</strong>
             </div>
             <div className="bg-white p-4 rounded-xl border border-[#E2E6EC]">
               <span className="text-xs text-[#6B7688]">Declaraciones del mes</span>
-              <strong className="text-2xl font-bold text-[#1E8449] block mt-1">47</strong>
+              <strong className="text-2xl font-bold text-[#1E8449] block mt-1">{declaracionesDelMes.length}</strong>
             </div>
           </div>
         </main>

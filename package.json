@@ -3,10 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --hostname 127.0.0.1 --port 3000",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "typecheck": "tsc --noEmit",
+    "lint": "npm run typecheck",
+    "check": "npm run typecheck && npm run build"
+  },
+  "engines": {
+    "node": ">=20.9 <25",
+    "npm": ">=10"
   },
   "dependencies": {
     "@types/canvas-confetti": "^1.9.0",

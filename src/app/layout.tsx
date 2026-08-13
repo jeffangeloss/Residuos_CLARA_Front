@@ -1,10 +1,17 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "CLARA+ — Gestión y Clasificación de Residuos Peligrosos ULima",
   description: "Plataforma interna mobile-first para clasificación, rotulado y declaración de residuos peligrosos (RESPEL) - Universidad de Lima.",
-  viewport: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no",
+};
+
+// Next.js dejó de aceptar `viewport` dentro de `metadata`; va en su propio export.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
 };
 
 export default function RootLayout({
